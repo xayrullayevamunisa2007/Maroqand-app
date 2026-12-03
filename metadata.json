@@ -1,0 +1,8 @@
+{
+  "name": "Maroqand — Turizm, Mehmonxonalar va Gid Agentliklari Platformasi",
+  "description": "O'zbekiston bo'ylab tasdiqlangan mehmonxonalar, litsenziyalangan gid agentliklari va xavfsiz eskrou to'lov tizimiga ega yagona turizm platformasi.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
