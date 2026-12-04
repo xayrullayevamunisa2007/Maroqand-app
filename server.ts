@@ -1,450 +1,679 @@
 import crypto from 'node:crypto';
 import path from 'node:path';
+import { GoogleGenAI, Type } from '@google/genai';
 import express from 'express';
 import { createServer as createViteServer } from 'vite';
-import { readStore, writeStore } from './server/store.ts';
-import {
-  calculateBookingBreakdown,
-  calculateStayNights,
-  detectPaymentBrand,
-  sanitizeCardDigits,
-  validateBookingInput,
-} from './src/utils/bookingLogic.ts';
-import { resolveChainDisruption } from './src/utils/selfHealingEngine.ts';
+import { readSlmsStore, writeSlmsStore } from './server/slmsStore.ts';
+import { readUstozStore, writeUstozStore } from './server/ustozStore.ts';
 import type {
-  BookingRecord,
-  CityName,
-  DisruptionType,
-  GuideAgencyItem,
-  HotelItem,
-} from './src/types/tourism.ts';
+  AvatarLesson,
+  GeminiVoiceName,
+  HandRaiseLog,
+  LessonLevel,
+  LessonStep,
+  TeachingTone,
+  WhiteboardVisualType,
+} from './src/types/ustoz.ts';
+import {
+  calculateTimeSavedMetrics,
+  estimateStepDurationSeconds,
+  estimateTraditionalFilmingMinutes,
+  validateHandRaiseInput,
+  validateTeacherStudioInput,
+} from './src/utils/lessonEngine.ts';
+import {
+  validateAssignmentSubmission,
+  validateLoginCredentials,
+} from './src/utils/slmsMetrics.ts';
 
 const PORT = Number(process.env.PORT ?? 3000);
-const PAYMENT_SIGNING_SECRET =
-  process.env.PAYMENT_SIGNING_SECRET || crypto.randomBytes(32).toString('hex');
+const VALID_VOICES: GeminiVoiceName[] = ['Charon', 'Kore', 'Puck', 'Fenrir', 'Zephyr'];
+const VALID_LEVELS: LessonLevel[] = ['Boshlang‘ich', 'O‘rta', 'Pro / Universitet'];
+const VALID_VISUALS: WhiteboardVisualType[] = ['formula', 'code', 'diagram', 'comparison'];
 
-const VALID_CITIES: CityName[] = ['Samarqand', 'Buxoro', 'Xiva', 'Toshkent', 'Chimyon'];
-
-function createPaymentReceiptToken(reference: string, totalUsd: number, maskedCard: string): string {
-  const hmac = crypto
-    .createHmac('sha256', PAYMENT_SIGNING_SECRET)
-    .update(`${reference}:${totalUsd}:${maskedCard}`)
-    .digest('hex')
-    .slice(0, 12)
-    .toUpperCase();
-  return `ESCRW-${hmac}`;
+function createGeminiClient(): GoogleGenAI | null {
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  if (!apiKey) return null;
+  return new GoogleGenAI({
+    apiKey,
+    httpOptions: {
+      headers: {
+        'User-Agent': 'aistudio-build',
+      },
+    },
+  });
 }
 
-function generateBookingReference(): string {
-  const randomDigits = crypto.randomInt(100000, 999999);
-  return `MRQ-${randomDigits}`;
+function createTtsGeminiClient(): GoogleGenAI | null {
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  if (!apiKey) return null;
+  return new GoogleGenAI({
+    apiKey,
+    apiVersion: 'v1beta',
+    httpOptions: {
+      headers: {
+        'User-Agent': 'aistudio-build',
+      },
+    },
+  });
+}
+
+const aiClient = createGeminiClient();
+const ttsAiClient = createTtsGeminiClient();
+
+function extractGeminiError(err: unknown): { status: number; message: string } {
+  const raw = err instanceof Error ? err.message : String(err);
+  if (raw.includes('API_KEY_INVALID') || raw.includes('PERMISSION_DENIED') || raw.includes('403')) {
+    return {
+      status: 403,
+      message: 'API kaliti yaroqsiz yoki sozlanmagan. Settings > Secrets bo‘limidan tekshiring.',
+    };
+  }
+  if (raw.includes('RESOURCE_EXHAUSTED') || raw.includes('429')) {
+    return {
+      status: 429,
+      message: 'So‘rovlar limiti vaqtincha tugadi. Birozdan so‘ng qayta urinib ko‘ring.',
+    };
+  }
+  return {
+    status: 502,
+    message: 'Xizmatda vaqtinchalik xatolik yuz berdi. Qayta urinib ko‘ring.',
+  };
 }
 
 async function startServer() {
   const app = express();
   app.disable('x-powered-by');
-  app.use(express.json({ limit: '100kb' }));
+  app.use(express.json({ limit: '512kb' }));
 
   app.get('/api/health', (_req, res) => {
-    res.json({ ok: true });
+    res.json({ ok: true, geminiConfigured: Boolean(process.env.GEMINI_API_KEY?.trim()) });
   });
 
-  app.get('/api/catalog', (_req, res) => {
-    const store = readStore();
-    res.json({
-      hotels: store.hotels,
-      guideAgencies: store.guideAgencies,
-      packages: store.packages,
-      summary: {
-        totalHotels: store.hotels.length,
-        totalAgencies: store.guideAgencies.length,
-        totalPackages: store.packages.length,
-        standbyHotels: store.hotels.filter((h) => h.standbyReady !== false).length,
-        standbyAgencies: store.guideAgencies.filter((g) => g.standbyReady !== false).length,
-        escrowCoveragePercent: 100,
-      },
-    });
-  });
-
-  app.get('/api/bookings', (req, res) => {
-    const store = readStore();
-    const refQuery = typeof req.query.ref === 'string' ? req.query.ref.trim().toUpperCase() : '';
-    const list = refQuery
-      ? store.bookings.filter((b) => b.reference.toUpperCase() === refQuery)
-      : store.bookings;
-
-    res.json({ bookings: list });
-  });
-
-  app.post('/api/bookings', (req, res) => {
+  // UniCore Smart LMS Endpoints
+  app.post('/api/slms/login', (req, res) => {
     const body = req.body ?? {};
-    if (typeof body !== 'object' || Array.isArray(body)) {
-      res.status(400).json({ error: 'Noto‘g‘ri so‘rov formati.' });
+    const mode = body.mode === 'hemis' ? 'hemis' : 'id';
+    const lang = body.lang === 'en' || body.lang === 'ru' ? body.lang : 'uz';
+    const studentId = typeof body.studentId === 'string' ? body.studentId.trim() : '';
+    const password = typeof body.password === 'string' ? body.password.trim() : '';
+    const hemisCode = typeof body.hemisCode === 'string' ? body.hemisCode.trim() : '';
+
+    if (body.demo === true) {
+      const store = readSlmsStore();
+      res.json({ ok: true, student: store.student });
       return;
     }
 
-    const hotelId = typeof body.hotelId === 'string' && body.hotelId.trim() ? body.hotelId.trim() : null;
-    const guideAgencyId =
-      typeof body.guideAgencyId === 'string' && body.guideAgencyId.trim()
-        ? body.guideAgencyId.trim()
-        : null;
-    const packageId =
-      typeof body.packageId === 'string' && body.packageId.trim() ? body.packageId.trim() : null;
-    const checkIn = typeof body.checkIn === 'string' ? body.checkIn.trim() : '';
-    const checkOut = typeof body.checkOut === 'string' ? body.checkOut.trim() : '';
-    const guests = Number(body.guests);
-    const includeTransfer = Boolean(body.includeTransfer);
-    const includeInsurance = Boolean(body.includeInsurance);
-    const includeChainGuard = body.includeChainGuard !== false;
-    const transitCode =
-      typeof body.transitCode === 'string' && body.transitCode.trim()
-        ? body.transitCode.trim().slice(0, 40)
-        : 'Afrosiyob #762';
-    const promoCode = typeof body.promoCode === 'string' ? body.promoCode.trim() : null;
-    const guestName = typeof body.guestName === 'string' ? body.guestName.trim() : '';
-    const guestEmail = typeof body.guestEmail === 'string' ? body.guestEmail.trim() : '';
-    const guestPhone = typeof body.guestPhone === 'string' ? body.guestPhone.trim() : '';
-    const specialRequests =
-      typeof body.specialRequests === 'string' ? body.specialRequests.trim().slice(0, 400) : '';
-    const cardNumber = typeof body.cardNumber === 'string' ? body.cardNumber : '';
-    const cardExpiry = typeof body.cardExpiry === 'string' ? body.cardExpiry : '';
-    const cardCvc = typeof body.cardCvc === 'string' ? body.cardCvc : '';
-    const cardHolder = typeof body.cardHolder === 'string' ? body.cardHolder.trim() : '';
-
-    const validation = validateBookingInput({
-      hotelId,
-      guideAgencyId,
-      packageId,
-      checkIn,
-      checkOut,
-      guests,
-      guestName,
-      guestEmail,
-      guestPhone,
-      cardNumber,
-      cardExpiry,
-      cardCvc,
-      cardHolder,
-    });
-
+    const validation = validateLoginCredentials({ mode, studentId, password, hemisCode }, lang);
     if (!validation.valid) {
-      res.status(400).json({ error: 'Ma’lumotlarni tekshiring.', errors: validation.errors });
+      res.status(400).json({ error: 'Kirish ma’lumotlarini tekshiring.', errors: validation.errors });
       return;
     }
 
-    const store = readStore();
-    const pkg = packageId ? store.packages.find((p) => p.id === packageId) ?? null : null;
-    if (packageId && !pkg) {
-      res.status(404).json({ error: 'Tanlangan tur paketi topilmadi.' });
-      return;
-    }
-
-    const resolvedHotelId = pkg ? pkg.hotelId : hotelId;
-    const resolvedGuideId = pkg ? pkg.guideAgencyId : guideAgencyId;
-
-    const hotel = resolvedHotelId ? store.hotels.find((h) => h.id === resolvedHotelId) ?? null : null;
-    if (resolvedHotelId && !hotel) {
-      res.status(404).json({ error: 'Tanlangan mehmonxona topilmadi.' });
-      return;
-    }
-
-    const guide = resolvedGuideId
-      ? store.guideAgencies.find((g) => g.id === resolvedGuideId) ?? null
-      : null;
-    if (resolvedGuideId && !guide) {
-      res.status(404).json({ error: 'Tanlangan gid agentligi topilmadi.' });
-      return;
-    }
-
-    const nights = calculateStayNights(checkIn, checkOut);
-    const guideDaysRaw = Number(body.guideDays);
-    const guideDays = guide
-      ? Math.min(nights, Math.max(1, Number.isFinite(guideDaysRaw) ? Math.floor(guideDaysRaw) : nights))
-      : 0;
-
-    // Server-side authoritative pricing calculation (never trusts client total)
-    const pricing = calculateBookingBreakdown({
-      nightlyRateUsd: hotel ? hotel.nightlyRateUsd : 0,
-      nights: hotel ? nights : 0,
-      guests,
-      guideDailyRateUsd: guide ? guide.dailyRateUsd : 0,
-      guideDays,
-      includeTransfer,
-      includeInsurance,
-      includeChainGuard,
-      promoCode,
-      packageOverrideUsd: pkg ? pkg.packagePriceUsd : null,
-    });
-
-    const cardDigits = sanitizeCardDigits(cardNumber);
-    const last4 = cardDigits.slice(-4);
-    const maskedCard = `•••• ${last4}`;
-    const paymentBrand = detectPaymentBrand(cardDigits);
-    const reference = generateBookingReference();
-    const paymentReceiptToken = createPaymentReceiptToken(reference, pricing.totalUsd, maskedCard);
-
-    const resolvedCity: CityName =
-      pkg?.city ?? hotel?.city ?? guide?.city ?? 'Samarqand';
-
-    const nowIso = new Date().toISOString();
-    const newBooking: BookingRecord = {
-      reference,
-      createdAt: nowIso,
-      city: resolvedCity,
-      checkIn,
-      checkOut,
-      guests,
-      transitCode,
-      scheduledCheckInTime: '14:00',
-      scheduledGuideTime: '16:00',
-      delayHours: 0,
-      hotelId: hotel ? hotel.id : null,
-      hotelName: hotel ? hotel.name : null,
-      guideAgencyId: guide ? guide.id : null,
-      guideAgencyName: guide ? guide.name : null,
-      packageId: pkg ? pkg.id : null,
-      packageTitle: pkg ? pkg.title : null,
-      includeTransfer,
-      includeInsurance,
-      includeChainGuard,
-      promoCode: pricing.discountAmount > 0 ? 'IPAK10' : null,
-      guestName,
-      guestEmail,
-      guestPhone,
-      specialRequests,
-      paymentBrand,
-      maskedCard,
-      paymentReceiptToken,
-      pricing,
-      hotelConfirmed: Boolean(hotel) && Boolean(pkg),
-      guideConfirmed: false,
-      autoHealed: false,
-      chainEvents: [
-        {
-          id: `EVT-${crypto.randomBytes(3).toString('hex').toUpperCase()}`,
-          timestamp: nowIso,
-          type: 'chain_created',
-          title: includeChainGuard
-            ? 'Zanjir Himoyasi Pro (Atomic + 15 daq zaxira) faollashtirildi'
-            : 'Standart eskrou buyurtmasi rasmiylashtirildi',
-          detail: `${transitCode} · ${hotel ? hotel.name : 'Mehmonxona yo‘q'} (14:00) · ${guide ? guide.name : 'Gid yo‘q'} (16:00)`,
-          slaMinutes: 0,
-          coveredByEscrowUsd: 0,
-        },
-      ],
-      status: 'Eskrou himoyasida',
+    const store = readSlmsStore();
+    const updatedStudent = {
+      ...store.student,
+      studentCode: mode === 'id' ? studentId.toUpperCase() : store.student.studentCode,
+      hemisId: mode === 'hemis' ? hemisCode : store.student.hemisId,
     };
-
-    store.bookings.unshift(newBooking);
-    writeStore(store);
-
-    res.status(201).json({ booking: newBooking });
+    res.json({ ok: true, student: updatedStudent });
   });
 
-  app.post('/api/bookings/:reference/confirm-partner', (req, res) => {
-    const reference = typeof req.params.reference === 'string' ? req.params.reference.trim().toUpperCase() : '';
-    const role = req.body?.role;
-    if (role !== 'hotel' && role !== 'guide') {
-      res.status(400).json({ error: 'Hamkor roli noto‘g‘ri.' });
-      return;
-    }
-
-    const store = readStore();
-    const booking = store.bookings.find((b) => b.reference.toUpperCase() === reference);
-    if (!booking) {
-      res.status(404).json({ error: 'Buyurtma topilmadi.' });
-      return;
-    }
-    if (booking.status === 'Bekor qilingan') {
-      res.status(400).json({ error: 'Bekor qilingan buyurtmani tasdiqlab bo‘lmaydi.' });
-      return;
-    }
-
-    if (role === 'hotel' && booking.hotelId) booking.hotelConfirmed = true;
-    if (role === 'guide' && booking.guideAgencyId) booking.guideConfirmed = true;
-
-    const needsHotel = Boolean(booking.hotelId);
-    const needsGuide = Boolean(booking.guideAgencyId);
-    if (
-      (!needsHotel || booking.hotelConfirmed) &&
-      (!needsGuide || booking.guideConfirmed) &&
-      booking.status !== 'Avtomatik tiklangan'
-    ) {
-      booking.status = 'Tasdiqlangan';
-    }
-
-    writeStore(store);
-    res.json({ booking });
+  app.get('/api/slms/bootstrap', (_req, res) => {
+    const store = readSlmsStore();
+    res.json(store);
   });
 
-  app.post('/api/bookings/:reference/simulate-disruption', (req, res) => {
-    const reference = typeof req.params.reference === 'string' ? req.params.reference.trim().toUpperCase() : '';
-    const type = req.body?.type as DisruptionType;
-    const delayHours = Number(req.body?.delayHours ?? 3);
+  app.post('/api/slms/courses/:courseId/modules/:moduleId/toggle', (req, res) => {
+    const courseId = String(req.params.courseId || '').trim();
+    const moduleId = String(req.params.moduleId || '').trim();
+    const store = readSlmsStore();
+    const course = store.courses.find((c) => c.id === courseId);
+    if (!course) {
+      res.status(404).json({ error: 'Fan topilmadi.' });
+      return;
+    }
+    const mod = course.modules.find((m) => m.id === moduleId);
+    if (!mod) {
+      res.status(404).json({ error: 'O‘quv moduli topilmadi.' });
+      return;
+    }
+    mod.completed = !mod.completed;
+    writeSlmsStore(store);
+    res.json({ course, courses: store.courses });
+  });
 
-    if (type !== 'transit_delay' && type !== 'guide_unavailable' && type !== 'hotel_overbooked') {
-      res.status(400).json({ error: 'Noto‘g‘ri uzilish turi.' });
+  app.post('/api/slms/courses/:courseId/modules/:moduleId/quiz', (req, res) => {
+    const courseId = String(req.params.courseId || '').trim();
+    const moduleId = String(req.params.moduleId || '').trim();
+    const selectedIndex = Number(req.body?.selectedIndex);
+
+    const store = readSlmsStore();
+    const course = store.courses.find((c) => c.id === courseId);
+    if (!course) {
+      res.status(404).json({ error: 'Fan topilmadi.' });
+      return;
+    }
+    const mod = course.modules.find((m) => m.id === moduleId);
+    if (!mod || !mod.quiz) {
+      res.status(404).json({ error: 'Modul testi topilmadi.' });
+      return;
+    }
+    if (!Number.isInteger(selectedIndex) || selectedIndex < 0 || selectedIndex >= mod.quiz.options.length) {
+      res.status(400).json({ error: 'To‘g‘ri javob variantini tanlang.' });
+      return;
+    }
+    mod.quiz.answeredIndex = selectedIndex;
+    if (selectedIndex === mod.quiz.correctIndex) {
+      mod.completed = true;
+    }
+    writeSlmsStore(store);
+    res.json({
+      correct: selectedIndex === mod.quiz.correctIndex,
+      course,
+      courses: store.courses,
+    });
+  });
+
+  app.post('/api/slms/assignments/:assignmentId/submit', (req, res) => {
+    const assignmentId = String(req.params.assignmentId || '').trim();
+    const body = req.body ?? {};
+    const lang = body.lang === 'en' || body.lang === 'ru' ? body.lang : 'uz';
+    const submissionText =
+      typeof body.submissionText === 'string' ? body.submissionText.trim().slice(0, 2000) : '';
+    const submissionUrl =
+      typeof body.submissionUrl === 'string' ? body.submissionUrl.trim().slice(0, 400) : '';
+    const fileName =
+      typeof body.fileName === 'string' ? body.fileName.trim().slice(0, 120) : '';
+
+    const validation = validateAssignmentSubmission(
+      {
+        submissionText,
+        submissionUrl,
+        fileName,
+      },
+      lang
+    );
+    if (!validation.valid) {
+      res.status(400).json({ error: validation.error });
       return;
     }
 
-    const store = readStore();
-    const idx = store.bookings.findIndex((b) => b.reference.toUpperCase() === reference);
-    if (idx === -1) {
-      res.status(404).json({ error: 'Buyurtma topilmadi.' });
+    const store = readSlmsStore();
+    const assignment = store.assignments.find((a) => a.id === assignmentId);
+    if (!assignment) {
+      res.status(404).json({ error: 'Topshiriq topilmadi.' });
+      return;
+    }
+
+    const now = new Date();
+    const formattedDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(
+      now.getDate()
+    ).padStart(2, '0')} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+
+    assignment.status = 'Topshirilgan';
+    assignment.submissionText = submissionText || undefined;
+    assignment.submissionUrl = submissionUrl || undefined;
+    assignment.fileName = fileName || undefined;
+    assignment.submittedAt = formattedDate;
+
+    writeSlmsStore(store);
+    res.json({ assignment, assignments: store.assignments });
+  });
+
+  app.get('/api/ustoz/bootstrap', (_req, res) => {
+    const store = readUstozStore();
+    res.json({
+      avatars: store.avatars,
+      lessons: store.lessons,
+      metrics: calculateTimeSavedMetrics(store.lessons),
+    });
+  });
+
+  // Zero-Shoot Teacher Studio: compile raw lecture notes into a multi-modal avatar lesson
+  app.post('/api/lessons/generate', async (req, res) => {
+    const body = req.body ?? {};
+    const title = typeof body.title === 'string' ? body.title.trim().slice(0, 140) : '';
+    const subject = typeof body.subject === 'string' ? body.subject.trim().slice(0, 80) : '';
+    const sourceNotes =
+      typeof body.sourceNotes === 'string' ? body.sourceNotes.trim().slice(0, 4000) : '';
+    const avatarId = typeof body.avatarId === 'string' ? body.avatarId.trim() : '';
+    const customAvatarName =
+      typeof body.customAvatarName === 'string' ? body.customAvatarName.trim().slice(0, 80) : '';
+    const level: LessonLevel = VALID_LEVELS.includes(body.level) ? body.level : 'O‘rta';
+    const teachingTone: TeachingTone =
+      typeof body.teachingTone === 'string' && body.teachingTone.trim()
+        ? (body.teachingTone.trim() as TeachingTone)
+        : 'Sodda va misollar bilan';
+
+    const validation = validateTeacherStudioInput({
+      title,
+      subject,
+      sourceNotes,
+      avatarId,
+      teachingTone,
+    });
+    if (!validation.valid) {
+      res.status(400).json({ error: 'Ma’lumotlarni to‘liq kiriting.', errors: validation.errors });
+      return;
+    }
+
+    const store = readUstozStore();
+    const avatar = store.avatars.find((a) => a.id === avatarId);
+    if (!avatar) {
+      res.status(404).json({ error: 'Tanlangan o‘qituvchi avatari topilmadi.' });
+      return;
+    }
+
+    const client = aiClient ?? createGeminiClient();
+    if (!client) {
+      res.status(503).json({
+        error:
+          'API kaliti sozlanmagan. Yangi avatar dars yaratish uchun Settings > Secrets bo‘limiga kalit kiriting.',
+      });
+      return;
+    }
+
+    const startedAt = Date.now();
+    try {
+      const prompt = [
+        `Siz O‘zbekistondagi ${customAvatarName || avatar.name} (${avatar.role}) ismli AI ustoz avatari dars tuzuvchisiz.`,
+        `Dars mavzusi: "${title}"`,
+        `Fan: "${subject}", Daraja: "${level}", O‘qitish uslubi: "${teachingTone}".`,
+        `O‘qituvchining xom konspekti / dars rejasi:\n"""\n${sourceNotes}\n"""`,
+        `Vazifa: Ushbu konspektdan o‘quvchiga jonli doska bilan sinxron o‘tiladigan 3 ta aniq bosqichli dars yarating.`,
+        `Har bir bosqich uchun:`,
+        `- spokenScript: o‘qituvchi avatar kameraga qarab jonli gapiradigan tabiiy, iliq va tushunarli o‘zbek tilidagi nutq (35-65 so‘z).`,
+        `- whiteboardType: "formula", "code", "diagram" yoki "comparison" dan biri.`,
+        `- whiteboardTitle: doskadagi qisqa sarlavha.`,
+        `- whiteboardLines: doskada ko‘rinadigan 3-5 ta aniq satr (kod, formula qadamlari yoki taqqoslash).`,
+        `- formulaExpression: agar formula yoki diagramma bo‘lsa qisqa ifoda.`,
+        `- checkpointQuestion: birinchi 2 bosqichdan kamida bittasida talabani tekshiruvchi 3 variantli savol.`,
+      ].join('\n');
+
+      const response = await client.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: prompt,
+        config: {
+          systemInstruction:
+            'Faqat toza va tabiiy o‘zbek tilida javob bering. Javobni qat’iy JSON schema bo‘yicha qaytaring.',
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              steps: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    title: { type: Type.STRING },
+                    spokenScript: { type: Type.STRING },
+                    whiteboardType: { type: Type.STRING },
+                    whiteboardTitle: { type: Type.STRING },
+                    whiteboardLines: {
+                      type: Type.ARRAY,
+                      items: { type: Type.STRING },
+                    },
+                    formulaExpression: { type: Type.STRING },
+                    checkpointQuestion: {
+                      type: Type.OBJECT,
+                      properties: {
+                        question: { type: Type.STRING },
+                        options: {
+                          type: Type.ARRAY,
+                          items: { type: Type.STRING },
+                        },
+                        correctIndex: { type: Type.INTEGER },
+                        explanation: { type: Type.STRING },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      });
+
+      const rawJson = (response.text ?? '').trim();
+      const parsed = JSON.parse(rawJson) as {
+        steps?: Array<{
+          title?: string;
+          spokenScript?: string;
+          whiteboardType?: string;
+          whiteboardTitle?: string;
+          whiteboardLines?: string[];
+          formulaExpression?: string;
+          checkpointQuestion?: {
+            question?: string;
+            options?: string[];
+            correctIndex?: number;
+            explanation?: string;
+          };
+        }>;
+      };
+
+      const rawSteps = Array.isArray(parsed.steps) ? parsed.steps.slice(0, 5) : [];
+      if (rawSteps.length === 0) {
+        res.status(502).json({ error: 'Dars bosqichlarini shakllantirib bo‘lmadi. Qayta urinib ko‘ring.' });
+        return;
+      }
+
+      const steps: LessonStep[] = rawSteps.map((st, idx) => {
+        const spokenScript =
+          typeof st.spokenScript === 'string' && st.spokenScript.trim()
+            ? st.spokenScript.trim()
+            : `${title} mavzusining ${idx + 1}-bosqichini ko‘rib chiqamiz.`;
+        const wbType = VALID_VISUALS.includes(st.whiteboardType as WhiteboardVisualType)
+          ? (st.whiteboardType as WhiteboardVisualType)
+          : 'diagram';
+        const lines =
+          Array.isArray(st.whiteboardLines) && st.whiteboardLines.length > 0
+            ? st.whiteboardLines.map((l) => String(l).trim()).filter(Boolean).slice(0, 8)
+            : [title];
+
+        const cq = st.checkpointQuestion;
+        const validQuiz =
+          cq &&
+          typeof cq.question === 'string' &&
+          cq.question.trim() &&
+          Array.isArray(cq.options) &&
+          cq.options.length >= 2
+            ? {
+                question: cq.question.trim(),
+                options: cq.options.map((o) => String(o).trim()).slice(0, 4),
+                correctIndex: Math.max(
+                  0,
+                  Math.min(
+                    cq.options.length - 1,
+                    Number.isFinite(cq.correctIndex) ? Number(cq.correctIndex) : 0
+                  )
+                ),
+                explanation:
+                  typeof cq.explanation === 'string' && cq.explanation.trim()
+                    ? cq.explanation.trim()
+                    : 'Doskadagi asosiy qoida bilan solishtiring.',
+              }
+            : undefined;
+
+        return {
+          id: `step-${crypto.randomBytes(3).toString('hex')}`,
+          index: idx,
+          title:
+            typeof st.title === 'string' && st.title.trim()
+              ? st.title.trim()
+              : `${idx + 1}. Asosiy tushuncha`,
+          durationSeconds: estimateStepDurationSeconds(spokenScript),
+          spokenScript,
+          whiteboardType: wbType,
+          whiteboardTitle:
+            typeof st.whiteboardTitle === 'string' && st.whiteboardTitle.trim()
+              ? st.whiteboardTitle.trim()
+              : 'Interaktiv doska',
+          whiteboardLines: lines,
+          formulaExpression:
+            typeof st.formulaExpression === 'string' && st.formulaExpression.trim()
+              ? st.formulaExpression.trim()
+              : undefined,
+          checkpointQuestion: validQuiz,
+          hotspotQuestionCount: 0,
+        };
+      });
+
+      const elapsedSec = Math.max(4, Math.round((Date.now() - startedAt) / 1000));
+      const nowIso = new Date().toISOString();
+
+      const newLesson: AvatarLesson = {
+        id: `lesson-${crypto.randomBytes(3).toString('hex')}`,
+        title,
+        subject,
+        level,
+        avatarId: avatar.id,
+        customAvatarName: customAvatarName || undefined,
+        teachingTone,
+        version: 1,
+        traditionalFilmingMinutes: estimateTraditionalFilmingMinutes(steps),
+        aiGenerationSeconds: elapsedSec,
+        sourceNotes,
+        steps,
+        handRaises: [],
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+
+      store.lessons.unshift(newLesson);
+      writeUstozStore(store);
+
+      res.status(201).json({
+        lesson: newLesson,
+        metrics: calculateTimeSavedMetrics(store.lessons),
+      });
+    } catch (err) {
+      const mapped = extractGeminiError(err);
+      res.status(mapped.status).json({ error: mapped.message });
+    }
+  });
+
+  // 1-Click Syllabus Patching (Zero-Reshoot script/whiteboard update)
+  app.patch('/api/lessons/:id/steps/:stepId', (req, res) => {
+    const lessonId = typeof req.params.id === 'string' ? req.params.id.trim() : '';
+    const stepId = typeof req.params.stepId === 'string' ? req.params.stepId.trim() : '';
+    const body = req.body ?? {};
+
+    const store = readUstozStore();
+    const lesson = store.lessons.find((l) => l.id === lessonId);
+    if (!lesson) {
+      res.status(404).json({ error: 'Dars topilmadi.' });
+      return;
+    }
+
+    const step = lesson.steps.find((s) => s.id === stepId);
+    if (!step) {
+      res.status(404).json({ error: 'Dars bosqichi topilmadi.' });
+      return;
+    }
+
+    const nextScript = typeof body.spokenScript === 'string' ? body.spokenScript.trim() : '';
+    if (nextScript.length < 10) {
+      res.status(400).json({ error: 'Nutq matni kamida 10 ta belgidan iborat bo‘lishi kerak.' });
+      return;
+    }
+
+    step.spokenScript = nextScript.slice(0, 1200);
+    step.durationSeconds = estimateStepDurationSeconds(step.spokenScript);
+
+    if (typeof body.title === 'string' && body.title.trim().length >= 3) {
+      step.title = body.title.trim().slice(0, 140);
+    }
+    if (Array.isArray(body.whiteboardLines)) {
+      const cleanedLines = body.whiteboardLines
+        .map((line: unknown) => String(line).trim())
+        .filter(Boolean)
+        .slice(0, 10);
+      if (cleanedLines.length > 0) {
+        step.whiteboardLines = cleanedLines;
+      }
+    }
+
+    lesson.version += 1;
+    lesson.updatedAt = new Date().toISOString();
+    writeUstozStore(store);
+
+    res.json({
+      lesson,
+      metrics: calculateTimeSavedMetrics(store.lessons),
+    });
+  });
+
+  // Live "Qo‘l ko‘tarib so‘rash" (Pause-and-Ask AI Ustoz Avatar)
+  app.post('/api/classroom/ask', async (req, res) => {
+    const body = req.body ?? {};
+    const lessonId = typeof body.lessonId === 'string' ? body.lessonId.trim() : '';
+    const stepId = typeof body.stepId === 'string' ? body.stepId.trim() : '';
+    const studentName = typeof body.studentName === 'string' ? body.studentName.trim().slice(0, 60) : '';
+    const question = typeof body.question === 'string' ? body.question.trim().slice(0, 400) : '';
+
+    const validation = validateHandRaiseInput({ studentName, question });
+    if (!validation.valid) {
+      res.status(400).json({ error: 'Savol ma’lumotlarini tekshiring.', errors: validation.errors });
+      return;
+    }
+
+    const store = readUstozStore();
+    const lesson = store.lessons.find((l) => l.id === lessonId);
+    if (!lesson) {
+      res.status(404).json({ error: 'Dars topilmadi.' });
+      return;
+    }
+    const step = lesson.steps.find((s) => s.id === stepId);
+    if (!step) {
+      res.status(404).json({ error: 'Dars bosqichi topilmadi.' });
+      return;
+    }
+    const avatar = store.avatars.find((a) => a.id === lesson.avatarId) ?? store.avatars[0];
+
+    const client = aiClient ?? createGeminiClient();
+    if (!client) {
+      res.status(503).json({
+        error:
+          'API kaliti sozlanmagan. Jonli ustoz javobini olish uchun Settings > Secrets bo‘limiga kalit kiriting.',
+      });
       return;
     }
 
     try {
-      const { updatedBooking, event } = resolveChainDisruption({
-        booking: store.bookings[idx],
-        type,
-        delayHours,
-        hotels: store.hotels,
-        guideAgencies: store.guideAgencies,
+      const teacherName = lesson.customAvatarName || avatar.name;
+      const response = await client.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: [
+          `Siz "${teacherName}" (${avatar.role}) AI ustoz avatari sifatida dars o‘tyapsiz.`,
+          `O‘qitish uslubingiz: ${lesson.teachingTone}.`,
+          `Hozirgi dars: "${lesson.title}", hozirgi bosqich: "${step.title}".`,
+          `Doskada hozir ko‘rinib turgan matn:\n${step.whiteboardLines.join('\n')}`,
+          `Talaba (${studentName}) darsni to‘xtatib qo‘l ko‘tardi va so‘radi: "${question}"`,
+          `Qisqa, aniq, misolli javob va doskaga qo‘yiladigan 1 qatorli eslatma yozing.`,
+        ].join('\n\n'),
+        config: {
+          systemInstruction:
+            'Faqat tabiiy, do‘stona va aniq o‘zbek tilida javob bering. Javob 2-4 gapdan oshmasin.',
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              avatarAnswer: { type: Type.STRING },
+              whiteboardSnippet: { type: Type.STRING },
+            },
+          },
+        },
       });
-      store.bookings[idx] = updatedBooking;
-      writeStore(store);
-      res.json({ booking: updatedBooking, event });
+
+      const parsed = JSON.parse((response.text ?? '{}').trim()) as {
+        avatarAnswer?: string;
+        whiteboardSnippet?: string;
+      };
+
+      const avatarAnswer =
+        typeof parsed.avatarAnswer === 'string' && parsed.avatarAnswer.trim()
+          ? parsed.avatarAnswer.trim()
+          : 'Ajoyib savol! Keling shu joyini doskadagi qadam bilan birga qayta ko‘rib chiqamiz.';
+      const whiteboardSnippet =
+        typeof parsed.whiteboardSnippet === 'string' && parsed.whiteboardSnippet.trim()
+          ? parsed.whiteboardSnippet.trim()
+          : step.formulaExpression || step.whiteboardLines[0] || step.title;
+
+      const handRaise: HandRaiseLog = {
+        id: `hr-${crypto.randomBytes(3).toString('hex')}`,
+        lessonId: lesson.id,
+        stepId: step.id,
+        stepTitle: step.title,
+        studentName,
+        question,
+        avatarAnswer,
+        whiteboardSnippet,
+        createdAt: new Date().toISOString(),
+      };
+
+      step.hotspotQuestionCount += 1;
+      lesson.handRaises.unshift(handRaise);
+      lesson.updatedAt = new Date().toISOString();
+      writeUstozStore(store);
+
+      res.status(201).json({
+        handRaise,
+        lesson,
+        metrics: calculateTimeSavedMetrics(store.lessons),
+      });
     } catch (err) {
-      res.status(400).json({
-        error: err instanceof Error ? err.message : 'Zanjirni tiklashda xatolik yuz berdi.',
-      });
+      const mapped = extractGeminiError(err);
+      res.status(mapped.status).json({ error: mapped.message });
     }
   });
 
-  app.post('/api/partners/:type/:id/toggle-standby', (req, res) => {
-    const partnerType = req.params.type;
-    const id = typeof req.params.id === 'string' ? req.params.id.trim() : '';
-    if (partnerType !== 'hotel' && partnerType !== 'guide') {
-      res.status(400).json({ error: 'Hamkor turi noto‘g‘ri.' });
+  // Real Gemini TTS Synthesis (gemini-3.8-flash-lite-tts via v1beta)
+  app.post('/api/avatar/speak', async (req, res) => {
+    const body = req.body ?? {};
+    const text = typeof body.text === 'string' ? body.text.trim().slice(0, 900) : '';
+    const voiceName: GeminiVoiceName = VALID_VOICES.includes(body.voiceName)
+      ? body.voiceName
+      : 'Charon';
+    const style =
+      typeof body.style === 'string' && body.style.trim()
+        ? body.style.trim().slice(0, 120)
+        : 'Clear, warm, articulate university lecturer';
+
+    if (text.length < 3) {
+      res.status(400).json({ error: 'Ovoz chiqarish uchun matn kiriting.' });
       return;
     }
 
-    const store = readStore();
-    if (partnerType === 'hotel') {
-      const hotel = store.hotels.find((h) => h.id === id);
-      if (!hotel) {
-        res.status(404).json({ error: 'Mehmonxona topilmadi.' });
+    const ttsClient = ttsAiClient ?? createTtsGeminiClient();
+    if (!ttsClient) {
+      res.status(503).json({
+        error:
+          'API kaliti sozlanmagan. Jonli ovoz sintezi uchun Settings > Secrets bo‘limiga kalit kiriting.',
+      });
+      return;
+    }
+
+    try {
+      const response = await ttsClient.models.generateContent({
+        model: 'gemini-3.8-flash-lite-tts',
+        contents: [
+          {
+            role: 'user',
+            parts: [
+              {
+                text,
+                speechMetadata: { style },
+              },
+            ],
+          },
+        ],
+        config: {
+          responseModalities: ['AUDIO'],
+          speechConfig: {
+            voiceConfig: {
+              prebuiltVoiceConfig: { voiceName },
+            },
+          },
+        },
+      });
+
+      const base64Audio = response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+      if (!base64Audio) {
+        res.status(502).json({ error: 'Audio oqimi shakllanmadi.' });
         return;
       }
-      hotel.standbyReady = hotel.standbyReady === false;
-      writeStore(store);
-      res.json({ item: hotel });
-      return;
+
+      res.json({
+        audioBase64: base64Audio,
+        mimeType: 'audio/wav',
+      });
+    } catch (err) {
+      const mapped = extractGeminiError(err);
+      res.status(mapped.status).json({ error: mapped.message });
     }
-
-    const guide = store.guideAgencies.find((g) => g.id === id);
-    if (!guide) {
-      res.status(404).json({ error: 'Gid agentligi topilmadi.' });
-      return;
-    }
-    guide.standbyReady = guide.standbyReady === false;
-    writeStore(store);
-    res.json({ item: guide });
-  });
-
-  app.post('/api/bookings/:reference/cancel', (req, res) => {
-    const reference = typeof req.params.reference === 'string' ? req.params.reference.trim().toUpperCase() : '';
-    const store = readStore();
-    const booking = store.bookings.find((b) => b.reference.toUpperCase() === reference);
-    if (!booking) {
-      res.status(404).json({ error: 'Buyurtma topilmadi.' });
-      return;
-    }
-
-    booking.status = 'Bekor qilingan';
-    writeStore(store);
-    res.json({ booking });
-  });
-
-  app.post('/api/partners/apply', (req, res) => {
-    const body = req.body ?? {};
-    const partnerType = body.partnerType === 'guide' ? 'guide' : body.partnerType === 'hotel' ? 'hotel' : null;
-    const name = typeof body.name === 'string' ? body.name.trim() : '';
-    const city = typeof body.city === 'string' && VALID_CITIES.includes(body.city as CityName)
-      ? (body.city as CityName)
-      : null;
-    const rateUsd = Number(body.rateUsd);
-    const licenseCode = typeof body.licenseCode === 'string' ? body.licenseCode.trim() : '';
-    const contactPerson = typeof body.contactPerson === 'string' ? body.contactPerson.trim() : '';
-    const description = typeof body.description === 'string' ? body.description.trim() : '';
-    const standbyReady = body.standbyReady !== false;
-
-    const errors: Record<string, string> = {};
-    if (!partnerType) errors.partnerType = 'Hamkor turini tanlang.';
-    if (name.length < 3) errors.name = 'Tashkilot nomi kamida 3 ta harfdan iborat bo‘lishi kerak.';
-    if (!city) errors.city = 'Shaharni tanlang.';
-    if (!Number.isFinite(rateUsd) || rateUsd < 20 || rateUsd > 2500) {
-      errors.rateUsd = 'Kunlik narx $20 dan $2500 gacha bo‘lishi kerak.';
-    }
-    if (licenseCode.length < 4) errors.licenseCode = 'Litsenziya raqamini kiriting.';
-    if (contactPerson.length < 3) errors.contactPerson = 'Mas’ul shaxs ismini kiriting.';
-    if (description.length < 10) errors.description = 'Xizmat tavsifi kamida 10 ta belgidan iborat bo‘lsin.';
-
-    if (Object.keys(errors).length > 0) {
-      res.status(400).json({ error: 'Hamkor ma’lumotlarini to‘liq kiriting.', errors });
-      return;
-    }
-
-    const store = readStore();
-    const cityImageMap: Record<CityName, string> = {
-      Samarqand: '/src/assets/images/hero_samarkand_hotel_1796195937695.jpg',
-      Buxoro: '/src/assets/images/hotel_bukhara_riad_1796195937975.jpg',
-      Toshkent: '/src/assets/images/hotel_tashkent_modern_1796195938232.jpg',
-      Chimyon: '/src/assets/images/hotel_chimgan_resort_1796195939521.jpg',
-      Xiva: '/src/assets/images/package_khiva_sunset_1796195941372.jpg',
-    };
-
-    const resolvedCity = city as CityName;
-    if (partnerType === 'hotel') {
-      const hotel: HotelItem = {
-        id: `hotel-${crypto.randomBytes(3).toString('hex')}`,
-        name,
-        city: resolvedCity,
-        district: `${resolvedCity} markazi`,
-        stars: 4,
-        rating: 4.8,
-        reviewCount: 1,
-        nightlyRateUsd: Math.round(rateUsd),
-        roomType: 'Standard & Deluxe Suite',
-        maxGuests: 3,
-        breakfastIncluded: true,
-        freeCancellationHours: 48,
-        amenities: ['Nonushta kiritilgan', '24/7 Qabulxona', 'Bepul Wi-Fi'],
-        description,
-        imageUrl: cityImageMap[resolvedCity],
-        partnerLicense: licenseCode.toUpperCase(),
-        verified: true,
-        standbyReady,
-        standbySlaMinutes: 12,
-      };
-      store.hotels.unshift(hotel);
-      writeStore(store);
-      res.status(201).json({ partnerType: 'hotel', item: hotel });
-      return;
-    }
-
-    const guide: GuideAgencyItem = {
-      id: `guide-${crypto.randomBytes(3).toString('hex')}`,
-      name,
-      city: resolvedCity,
-      leadGuide: contactPerson,
-      licenseCode: licenseCode.toUpperCase(),
-      rating: 4.9,
-      completedTours: 12,
-      dailyRateUsd: Math.round(rateUsd),
-      languages: ['O‘zbek', 'Ingliz', 'Rus'],
-      specialties: ['Madaniy ekskursiya', 'Tarixiy obidalar', 'Shaxsiy marshrut'],
-      vehicleIncluded: true,
-      description,
-      imageUrl: '/src/assets/images/guide_silkroad_agency_1796195939512.jpg',
-      verified: true,
-      standbyReady,
-      standbySlaMinutes: 10,
-    };
-    store.guideAgencies.unshift(guide);
-    writeStore(store);
-    res.status(201).json({ partnerType: 'guide', item: guide });
   });
 
   if (process.env.NODE_ENV !== 'production') {
@@ -462,7 +691,7 @@ async function startServer() {
   }
 
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`Maroqand server running on http://localhost:${PORT}`);
+    console.log(`LearnStack server running on http://localhost:${PORT}`);
   });
 }
 

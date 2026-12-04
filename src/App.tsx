@@ -1,249 +1,306 @@
-import { useCallback, useEffect, useState } from 'react';
-import { BookingsAndPartnersView } from './components/BookingsAndPartnersView';
-import { CatalogSection } from './components/CatalogSection';
-import { CheckoutDrawer } from './components/CheckoutDrawer';
-import { Header, type ActiveSection } from './components/Header';
-import { HeroSection } from './components/HeroSection';
-import { ServicesAndFooter } from './components/ServicesAndFooter';
+import React, { useEffect, useState } from 'react';
+import { Menu } from 'lucide-react';
+import { LanguageSwitcher } from './components/slms/LanguageSwitcher';
+import { SlmsAssignmentsView } from './components/slms/SlmsAssignmentsView';
+import { SlmsCoursesView } from './components/slms/SlmsCoursesView';
+import { SlmsDashboardView } from './components/slms/SlmsDashboardView';
+import {
+  SlmsAttendanceView,
+  SlmsCurriculumView,
+  SlmsGradesView,
+} from './components/slms/SlmsGradesAndAttendanceView';
+import { SlmsLoginView } from './components/slms/SlmsLoginView';
+import { SlmsScheduleView } from './components/slms/SlmsScheduleView';
+import { SlmsSidebar } from './components/slms/SlmsSidebar';
+import { SLMS_TEXT, type SlmsLang } from './i18n/slmsTranslations';
 import type {
-  BookingRecord,
-  CatalogCategory,
-  CatalogResponse,
-  CityName,
-  GuideAgencyItem,
-  HotelItem,
-  TourPackageItem,
-} from './types/tourism';
-import { calculateBookingBreakdown, calculateStayNights } from './utils/bookingLogic';
+  AssignmentItem,
+  SlmsNavSection,
+  SlmsStoreData,
+  StudentProfile,
+} from './types/slms';
 
-export default function App() {
-  const [catalog, setCatalog] = useState<CatalogResponse | null>(null);
-  const [bookings, setBookings] = useState<BookingRecord[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+const SESSION_STORAGE_KEY = 'unicore_slms_session_v1';
+const LANG_STORAGE_KEY = 'unicore_slms_lang_v1';
 
-  const [activeSection, setActiveSection] = useState<ActiveSection>('catalog');
-  const [categoryFilter, setCategoryFilter] = useState<CatalogCategory>('all');
-  const [cityFilter, setCityFilter] = useState<CityName | 'Barchasi'>('Barchasi');
-  const [bookingsTab, setBookingsTab] = useState<'bookings' | 'standby' | 'partners'>('bookings');
-
-  // Shared booking configuration state
-  const [checkIn, setCheckIn] = useState('2026-12-18');
-  const [checkOut, setCheckOut] = useState('2026-12-21');
-  const [guests, setGuests] = useState(2);
-
-  const [selectedHotelId, setSelectedHotelId] = useState<string | null>(null);
-  const [selectedGuideId, setSelectedGuideId] = useState<string | null>(null);
-  const [selectedPackageId, setSelectedPackageId] = useState<string | null>(null);
-  const [checkoutOpen, setCheckoutOpen] = useState(false);
-
-  const loadAllData = useCallback(async () => {
+export function App() {
+  const [lang, setLang] = useState<SlmsLang>(() => {
     try {
-      const [catRes, bookRes] = await Promise.all([
-        fetch('/api/catalog'),
-        fetch('/api/bookings'),
-      ]);
-      if (!catRes.ok || !bookRes.ok) {
-        throw new Error('Ma’lumotlarni yuklashda xatolik');
-      }
-      const catJson = (await catRes.json()) as CatalogResponse;
-      const bookJson = (await bookRes.json()) as { bookings: BookingRecord[] };
-      setCatalog(catJson);
-      setBookings(bookJson.bookings);
-      setError(null);
+      const saved = localStorage.getItem(LANG_STORAGE_KEY);
+      if (saved === 'uz' || saved === 'en' || saved === 'ru') return saved;
     } catch {
-      setError('Serverdan ma’lumotlarni yuklab bo‘lmadi. Sahifani yangilab ko‘ring.');
-    } finally {
-      setLoading(false);
+      // Ignore storage errors
     }
-  }, []);
-
-  useEffect(() => {
-    void loadAllData();
-  }, [loadAllData]);
-
-  const scrollToElement = (id: string) => {
-    const el = document.getElementById(id);
-    if (el) {
-      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }
-  };
-
-  const handleNavigate = (
-    section: ActiveSection,
-    filterCategory?: 'all' | 'hotel' | 'guide' | 'package'
-  ) => {
-    setActiveSection(section);
-    if (section === 'catalog') {
-      if (filterCategory) setCategoryFilter(filterCategory);
-      scrollToElement('catalog-section');
-    } else if (section === 'standby') {
-      setBookingsTab('standby');
-      scrollToElement('bookings-partners-section');
-    } else if (section === 'services') {
-      scrollToElement('services-section');
-    } else if (section === 'bookings') {
-      setBookingsTab('bookings');
-      scrollToElement('bookings-partners-section');
-    } else if (section === 'partners') {
-      setBookingsTab('partners');
-      scrollToElement('bookings-partners-section');
-    }
-  };
-
-  const handleSelectHotel = (hotel: HotelItem) => {
-    setSelectedPackageId(null);
-    setSelectedHotelId((prev) => (prev === hotel.id ? null : hotel.id));
-  };
-
-  const handleSelectGuide = (guide: GuideAgencyItem) => {
-    setSelectedPackageId(null);
-    setSelectedGuideId((prev) => (prev === guide.id ? null : guide.id));
-  };
-
-  const handleSelectPackage = (pkg: TourPackageItem) => {
-    setSelectedPackageId(pkg.id);
-    setSelectedHotelId(pkg.hotelId);
-    setSelectedGuideId(pkg.guideAgencyId);
-    setCheckoutOpen(true);
-  };
-
-  const hotels = catalog?.hotels ?? [];
-  const guideAgencies = catalog?.guideAgencies ?? [];
-  const packages = catalog?.packages ?? [];
-
-  const activePkg = selectedPackageId
-    ? packages.find((p) => p.id === selectedPackageId) ?? null
-    : null;
-  const activeHotel = activePkg
-    ? hotels.find((h) => h.id === activePkg.hotelId) ?? null
-    : hotels.find((h) => h.id === selectedHotelId) ?? null;
-  const activeGuide = activePkg
-    ? guideAgencies.find((g) => g.id === activePkg.guideAgencyId) ?? null
-    : guideAgencies.find((g) => g.id === selectedGuideId) ?? null;
-
-  const nights = Math.max(1, calculateStayNights(checkIn, checkOut));
-  const hasActiveSelection = Boolean(activeHotel || activeGuide || activePkg);
-  const estimatedPricing = calculateBookingBreakdown({
-    nightlyRateUsd: activeHotel ? activeHotel.nightlyRateUsd : 0,
-    nights: activeHotel ? nights : 0,
-    guests,
-    guideDailyRateUsd: activeGuide ? activeGuide.dailyRateUsd : 0,
-    guideDays: activeGuide ? Math.min(2, nights) : 0,
-    includeTransfer: true,
-    includeInsurance: true,
-    includeChainGuard: true,
-    packageOverrideUsd: activePkg ? activePkg.packagePriceUsd : null,
+    return 'uz';
   });
 
+  const [store, setStore] = useState<SlmsStoreData | null>(null);
+  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('autostart') === '1') return true;
+      return Boolean(localStorage.getItem(SESSION_STORAGE_KEY));
+    } catch {
+      return false;
+    }
+  });
+  const [sessionStudent, setSessionStudent] = useState<StudentProfile | null>(() => {
+    try {
+      const saved = localStorage.getItem(SESSION_STORAGE_KEY);
+      return saved ? (JSON.parse(saved) as StudentProfile) : null;
+    } catch {
+      return null;
+    }
+  });
+  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [loadError, setLoadError] = useState<string>('');
+  const [activeSection, setActiveSection] = useState<SlmsNavSection>('dashboard');
+  const [selectedCourseId, setSelectedCourseId] = useState<string>('crs-netsec');
+  const [assignmentModal, setAssignmentModal] = useState<AssignmentItem | null>(null);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
+
+  const t = SLMS_TEXT[lang];
+
+  useEffect(() => {
+    document.documentElement.lang = lang;
+    try {
+      localStorage.setItem(LANG_STORAGE_KEY, lang);
+    } catch {
+      // Ignore storage errors
+    }
+  }, [lang]);
+
+  const fetchBootstrap = async () => {
+    setIsLoading(true);
+    setLoadError('');
+    try {
+      const res = await fetch('/api/slms/bootstrap');
+      if (!res.ok) throw new Error(t.login.errNetwork);
+      const data = (await res.json()) as SlmsStoreData;
+      setStore(data);
+      if (data.courses.length > 0 && !data.courses.some((c) => c.id === selectedCourseId)) {
+        setSelectedCourseId(data.courses[0].id);
+      }
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : t.login.errNetwork);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    void fetchBootstrap();
+  }, []);
+
+  const handleLoginSuccess = (student: StudentProfile) => {
+    setSessionStudent(student);
+    setIsAuthenticated(true);
+    try {
+      localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(student));
+    } catch {
+      // Ignore storage quota issues
+    }
+  };
+
+  const handleLogout = () => {
+    setIsAuthenticated(false);
+    setSessionStudent(null);
+    setActiveSection('dashboard');
+    try {
+      localStorage.removeItem(SESSION_STORAGE_KEY);
+    } catch {
+      // Ignore storage errors
+    }
+  };
+
+  const handleToggleModuleComplete = async (courseId: string, moduleId: string) => {
+    const res = await fetch(`/api/slms/courses/${courseId}/modules/${moduleId}/toggle`, {
+      method: 'POST',
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Error');
+    setStore((prev) => (prev ? { ...prev, courses: data.courses } : prev));
+  };
+
+  const handleAnswerModuleQuiz = async (
+    courseId: string,
+    moduleId: string,
+    selectedIndex: number
+  ) => {
+    const res = await fetch(`/api/slms/courses/${courseId}/modules/${moduleId}/quiz`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ selectedIndex }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Error');
+    setStore((prev) => (prev ? { ...prev, courses: data.courses } : prev));
+  };
+
+  const handleSubmitAssignment = async (
+    assignmentId: string,
+    payload: { submissionText: string; submissionUrl: string; fileName: string }
+  ) => {
+    const res = await fetch(`/api/slms/assignments/${assignmentId}/submit`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...payload, lang }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Error');
+    setStore((prev) => (prev ? { ...prev, assignments: data.assignments } : prev));
+  };
+
+  if (!isAuthenticated) {
+    return <SlmsLoginView lang={lang} onChangeLang={setLang} onSuccess={handleLoginSuccess} />;
+  }
+
+  if (isLoading || !store) {
+    return (
+      <div className="min-h-screen bg-[#F8FAFC] flex items-center justify-center p-6">
+        <div className="bg-white border border-slate-200 rounded-xl p-8 max-w-md w-full text-center space-y-3">
+          {loadError ? (
+            <>
+              <p className="text-sm font-semibold text-red-700">{loadError}</p>
+              <button
+                type="button"
+                onClick={() => void fetchBootstrap()}
+                className="px-4 py-2 text-xs font-semibold text-white bg-[#1D4ED8] rounded-lg cursor-pointer"
+              >
+                {t.retry}
+              </button>
+            </>
+          ) : (
+            <p className="text-sm font-medium text-slate-600">{t.loading}</p>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  const activeStudent = sessionStudent ?? store.student;
+  const pendingCount = store.assignments.filter((a) => a.status === 'Kutilmoqda').length;
+
+  const openCourse = (courseId: string) => {
+    setSelectedCourseId(courseId);
+    setActiveSection('courses');
+  };
+
+  const openAssignmentModal = (item: AssignmentItem | null) => {
+    setAssignmentModal(item);
+    if (item) setActiveSection('assignments');
+  };
+
   return (
-    <div className="min-h-screen flex flex-col bg-[#F8FAFC] text-[#0F172A]">
-      <Header
+    <div className="min-h-screen bg-[#F8FAFC] text-[#0F172A] flex">
+      <SlmsSidebar
+        lang={lang}
         activeSection={activeSection}
-        onNavigate={handleNavigate}
-        hasActiveSelection={hasActiveSelection}
-        estimatedTotalUsd={estimatedPricing.totalUsd}
-        onOpenCheckout={() => {
-          if (!hasActiveSelection && hotels.length > 0) {
-            setSelectedHotelId(hotels[0].id);
-            if (guideAgencies.length > 0) {
-              setSelectedGuideId(guideAgencies[0].id);
-            }
-          }
-          setCheckoutOpen(true);
-        }}
+        onSelectSection={setActiveSection}
+        pendingAssignmentsCount={pendingCount}
+        student={activeStudent}
+        onLogout={handleLogout}
+        mobileOpen={mobileMenuOpen}
+        onCloseMobile={() => setMobileMenuOpen(false)}
       />
 
-      <main className="flex-1">
-        <HeroSection
-          selectedCity={cityFilter}
-          checkIn={checkIn}
-          checkOut={checkOut}
-          guests={guests}
-          onSearchChange={({ city, checkIn: nextIn, checkOut: nextOut, guests: nextGuests }) => {
-            setCityFilter(city);
-            setCheckIn(nextIn);
-            setCheckOut(nextOut);
-            setGuests(nextGuests);
-          }}
-          onStartPlanning={() => scrollToElement('catalog-section')}
-          hotelCount={hotels.length || 5}
-          agencyCount={guideAgencies.length || 5}
-        />
+      <div className="flex-1 min-w-0 flex flex-col">
+        {/* Top Bar Contract */}
+        <header className="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200 px-4 sm:px-6 lg:px-8 h-14 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              aria-label={t.sidebar.openMenu}
+              className="lg:hidden p-2 -ml-2 text-slate-600 hover:text-slate-900 rounded-md cursor-pointer"
+            >
+              <Menu className="w-5 h-5" />
+            </button>
+            <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-xs sm:text-sm min-w-0">
+              <span className="font-mono-tabular font-semibold text-slate-500 hidden sm:inline whitespace-nowrap">
+                {t.domainLabel}
+              </span>
+              <span className="text-slate-300 hidden sm:inline" aria-hidden="true">
+                /
+              </span>
+              <span className="text-slate-500 hidden md:inline truncate">{t.header.faculty}</span>
+              <span className="text-slate-300 hidden md:inline" aria-hidden="true">
+                /
+              </span>
+              <span className="font-semibold text-slate-900 truncate">{t.nav[activeSection]}</span>
+            </nav>
+          </div>
 
-        <CatalogSection
-          hotels={hotels}
-          guideAgencies={guideAgencies}
-          packages={packages}
-          categoryFilter={categoryFilter}
-          cityFilter={cityFilter}
-          onCategoryChange={setCategoryFilter}
-          onCityChange={setCityFilter}
-          selectedHotelId={selectedHotelId}
-          selectedGuideId={selectedGuideId}
-          selectedPackageId={selectedPackageId}
-          onSelectHotel={handleSelectHotel}
-          onSelectGuide={handleSelectGuide}
-          onSelectPackage={handleSelectPackage}
-          onOpenCheckout={() => setCheckoutOpen(true)}
-          loading={loading}
-          error={error}
-        />
+          <div className="flex items-center gap-3 shrink-0">
+            <span className="text-xs font-mono-tabular text-slate-600 whitespace-nowrap hidden md:inline">
+              {t.header.semesterLabel}
+            </span>
+            <span className="text-slate-300 hidden md:inline" aria-hidden="true">
+              ·
+            </span>
+            <span className="text-xs font-mono-tabular font-semibold text-[#1D4ED8] whitespace-nowrap hidden sm:inline">
+              {activeStudent.studentCode}
+            </span>
+            <LanguageSwitcher lang={lang} onChange={setLang} variant="light" />
+          </div>
+        </header>
 
-        <BookingsAndPartnersView
-          activeTab={bookingsTab}
-          onTabChange={setBookingsTab}
-          bookings={bookings}
-          hotels={hotels}
-          guideAgencies={guideAgencies}
-          onRefreshData={loadAllData}
-        />
+        {/* Main Content Viewport */}
+        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-[1200px] w-full mx-auto">
+          {activeSection === 'dashboard' && (
+            <SlmsDashboardView
+              lang={lang}
+              student={activeStudent}
+              courses={store.courses}
+              schedule={store.schedule}
+              assignments={store.assignments}
+              grades={store.grades}
+              attendance={store.attendance}
+              announcements={store.announcements}
+              onNavigate={setActiveSection}
+              onOpenCourse={openCourse}
+              onOpenAssignmentSubmit={openAssignmentModal}
+            />
+          )}
 
-        <ServicesAndFooter
-          onOpenPartnerPortal={() => {
-            setBookingsTab('partners');
-            scrollToElement('bookings-partners-section');
-          }}
-          onOpenCheckout={() => {
-            if (!hasActiveSelection && hotels.length > 0) {
-              setSelectedHotelId(hotels[0].id);
-              if (guideAgencies.length > 0) setSelectedGuideId(guideAgencies[0].id);
-            }
-            setCheckoutOpen(true);
-          }}
-        />
-      </main>
+          {activeSection === 'courses' && (
+            <SlmsCoursesView
+              lang={lang}
+              courses={store.courses}
+              selectedCourseId={selectedCourseId}
+              onSelectCourse={setSelectedCourseId}
+              onToggleModuleComplete={handleToggleModuleComplete}
+              onAnswerModuleQuiz={handleAnswerModuleQuiz}
+            />
+          )}
 
-      <CheckoutDrawer
-        open={checkoutOpen}
-        onClose={() => setCheckoutOpen(false)}
-        hotels={hotels}
-        guideAgencies={guideAgencies}
-        packages={packages}
-        selectedHotelId={selectedHotelId}
-        selectedGuideId={selectedGuideId}
-        selectedPackageId={selectedPackageId}
-        onChangeSelection={({ hotelId, guideId, packageId }) => {
-          setSelectedHotelId(hotelId);
-          setSelectedGuideId(guideId);
-          setSelectedPackageId(packageId);
-        }}
-        checkIn={checkIn}
-        checkOut={checkOut}
-        guests={guests}
-        onChangeDatesGuests={({ checkIn: nextIn, checkOut: nextOut, guests: nextGuests }) => {
-          setCheckIn(nextIn);
-          setCheckOut(nextOut);
-          setGuests(nextGuests);
-        }}
-        onBookingCompleted={(newBooking) => {
-          setBookings((prev) => [newBooking, ...prev]);
-        }}
-        onGoToBookings={() => {
-          setBookingsTab('bookings');
-          scrollToElement('bookings-partners-section');
-        }}
-      />
+          {activeSection === 'schedule' && (
+            <SlmsScheduleView lang={lang} schedule={store.schedule} onOpenCourse={openCourse} />
+          )}
+
+          {activeSection === 'assignments' && (
+            <SlmsAssignmentsView
+              lang={lang}
+              assignments={store.assignments}
+              activeAssignmentModal={assignmentModal}
+              onOpenModal={setAssignmentModal}
+              onSubmitAssignment={handleSubmitAssignment}
+            />
+          )}
+
+          {activeSection === 'grades' && <SlmsGradesView lang={lang} grades={store.grades} />}
+
+          {activeSection === 'attendance' && (
+            <SlmsAttendanceView lang={lang} attendance={store.attendance} />
+          )}
+
+          {activeSection === 'curriculum' && (
+            <SlmsCurriculumView lang={lang} courses={store.courses} onOpenCourse={openCourse} />
+          )}
+        </main>
+      </div>
     </div>
   );
 }
+
+export default App;
