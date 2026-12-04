@@ -9,6 +9,7 @@ import {
   LayoutDashboard,
   LogOut,
   ShieldCheck,
+  Users,
   X,
 } from 'lucide-react';
 import { SLMS_TEXT, type SlmsLang } from '../../i18n/slmsTranslations';
@@ -32,6 +33,7 @@ const NAV_ICONS: Record<SlmsNavSection, React.ComponentType<{ className?: string
   assignments: CheckSquare,
   grades: Award,
   attendance: ClipboardCheck,
+  activity: Users,
   curriculum: FileText,
 };
 
@@ -42,6 +44,7 @@ const NAV_ORDER: SlmsNavSection[] = [
   'assignments',
   'grades',
   'attendance',
+  'activity',
   'curriculum',
 ];
 

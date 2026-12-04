@@ -1,9 +1,13 @@
 import type {
   AssignmentStatus,
   AttendanceStatus,
+  ClubCategory,
   DayOfWeekUz,
+  ExtracurricularFormat,
   LessonSessionType,
   SlmsNavSection,
+  SocialActivityTierKey,
+  SocialEventCategory,
 } from '../types/slms';
 
 export type SlmsLang = 'uz' | 'en' | 'ru';
@@ -88,6 +92,10 @@ export interface SlmsUiText {
     maxScorePrefix: string;
     uploadAssignment: string;
     announcementsTitle: string;
+    socialCardTitle: string;
+    socialScoreLabel: string;
+    socialOpenBtn: string;
+    socialSummaryCounts: (events: number, electives: number, clubs: number) => string;
   };
   courses: {
     sidebarTitle: (count: number) => string;
@@ -187,6 +195,58 @@ export interface SlmsUiText {
     resourcesLabel: string;
     openMaterials: string;
   };
+  activity: {
+    title: string;
+    subtitle: string;
+    overallIndexLabel: string;
+    rubricNote: string;
+    totalHoursLabel: string;
+    hoursUnit: string;
+    pointsUnit: string;
+    eventsPtsLabel: string;
+    electivesPtsLabel: string;
+    clubsPtsLabel: string;
+    tiers: Record<SocialActivityTierKey, string>;
+    tabs: {
+      all: string;
+      events: string;
+      electives: string;
+      clubs: string;
+    };
+    searchPlaceholder: string;
+    emptyTitle: string;
+    emptySub: string;
+    eventsSectionTitle: string;
+    eventsSectionSub: string;
+    electivesSectionTitle: string;
+    electivesSectionSub: string;
+    clubsSectionTitle: string;
+    clubsSectionSub: string;
+    statusAttended: string;
+    statusRegistered: string;
+    statusOpen: string;
+    btnRegisterEvent: string;
+    btnCancelEvent: string;
+    btnConfirmAttendance: string;
+    btnRevokeAttendance: string;
+    weeklyHoursLabel: (h: number) => string;
+    lessonsProgress: (done: number, total: number) => string;
+    statusEnrolled: string;
+    statusAvailable: string;
+    btnEnrollCourse: string;
+    btnLeaveCourse: string;
+    btnCompleteLesson: string;
+    btnCompletedAll: string;
+    membersCount: (n: number) => string;
+    leadLabel: string;
+    statusMember: string;
+    statusNotMember: string;
+    btnJoinClub: string;
+    btnLeaveClub: string;
+    eventCategories: Record<SocialEventCategory, string>;
+    electiveFormats: Record<ExtracurricularFormat, string>;
+    clubCategories: Record<ClubCategory, string>;
+  };
   days: Record<DayOfWeekUz, string>;
   lessonTypes: Record<LessonSessionType, string>;
   assignmentStatuses: Record<AssignmentStatus, string>;
@@ -239,6 +299,7 @@ export const SLMS_TEXT: Record<SlmsLang, SlmsUiText> = {
       assignments: 'Topshiriqlar',
       grades: 'Baholar va GPA',
       attendance: 'Davomat',
+      activity: 'Ijtimoiy faollik',
       curriculum: 'O‘quv reja',
     },
     sidebar: {
@@ -285,6 +346,10 @@ export const SLMS_TEXT: Record<SlmsLang, SlmsUiText> = {
       maxScorePrefix: 'Maks',
       uploadAssignment: 'Topshiriqni yuklash',
       announcementsTitle: 'Universitet e’lonlari',
+      socialCardTitle: 'Ijtimoiy faollik reytingi',
+      socialScoreLabel: 'Faollik indeksi',
+      socialOpenBtn: 'Batafsil',
+      socialSummaryCounts: (ev, el, cl) => `${ev} tadbir · ${el} qo‘shimcha fan · ${cl} klub`,
     },
     courses: {
       sidebarTitle: (count) => `O‘quv rejadagi fanlar (${count})`,
@@ -385,6 +450,80 @@ export const SLMS_TEXT: Record<SlmsLang, SlmsUiText> = {
       resourcesLabel: 'Resurslar:',
       openMaterials: 'Materiallarni ochish',
     },
+    activity: {
+      title: 'Ijtimoiy faollik, tadbirlar va klublar',
+      subtitle:
+        'Universitet tadbirlari, darsdan tashqari qo‘shimcha fanlar va talaba klublari orqali ijtimoiy faollik indeksini baholash tizimi.',
+      overallIndexLabel: 'Ijtimoiy faollik bahosi',
+      rubricNote: '100 ballik mezon (Tadbirlar 45 · Qo‘shimcha fanlar 30 · Klublar 25)',
+      totalHoursLabel: 'Jami faollik vaqti',
+      hoursUnit: 'soat',
+      pointsUnit: 'ball',
+      eventsPtsLabel: 'Tadbirlar',
+      electivesPtsLabel: 'Qo‘shimcha fanlar',
+      clubsPtsLabel: 'Talaba klublari',
+      tiers: {
+        starter: 'Boshlang‘ich',
+        moderate: 'O‘rtacha faol',
+        active: 'Faol talaba',
+        exemplary: 'Namunali yetakchi',
+      },
+      tabs: {
+        all: 'Barchasi',
+        events: 'Tadbirlar',
+        electives: 'Qo‘shimcha fanlar',
+        clubs: 'Klublar ro‘yxati',
+      },
+      searchPlaceholder: 'Tadbir, fan yoki klub nomi bo‘yicha qidirish...',
+      emptyTitle: 'So‘rovingiz bo‘yicha natija topilmadi',
+      emptySub: 'Qidiruv matnini o‘zgartiring yoki boshqa bo‘limni tanlang.',
+      eventsSectionTitle: 'Universitet tadbirlari va xakatonlar',
+      eventsSectionSub: 'Ro‘yxatdan o‘ting va ishtirokni tasdiqlab faollik ballarini to‘plang.',
+      electivesSectionTitle: 'Darsdan tashqari o‘qish uchun fanlar',
+      electivesSectionSub: 'Asosiy o‘quv rejasidan tashqari qo‘shimcha kurs va amaliyotlar.',
+      clubsSectionTitle: 'Talabalar klublari ro‘yxati',
+      clubsSectionSub: 'Qiziqishingizga mos hamjamiyatga qo‘shiling va jamoaviy loyihalarda qatnashing.',
+      statusAttended: 'Ishtirok tasdiqlangan',
+      statusRegistered: 'Ro‘yxatdan o‘tilgan',
+      statusOpen: 'Qabul ochiq',
+      btnRegisterEvent: 'Ro‘yxatdan o‘tish',
+      btnCancelEvent: 'Bekor qilish',
+      btnConfirmAttendance: 'Qatnashdim (+ball)',
+      btnRevokeAttendance: 'Tasdiqni yechish',
+      weeklyHoursLabel: (h) => `Haftasiga ${h} soat`,
+      lessonsProgress: (done, total) => `${done} / ${total} mashg‘ulot`,
+      statusEnrolled: 'Yozilgan',
+      statusAvailable: 'Yozilish ochiq',
+      btnEnrollCourse: 'Kursga yozilish',
+      btnLeaveCourse: 'Chiqish',
+      btnCompleteLesson: '+1 mashg‘ulotni tugatish',
+      btnCompletedAll: 'To‘liq yakunlandi',
+      membersCount: (n) => `${n} a’zo`,
+      leadLabel: 'Koordinator:',
+      statusMember: 'Klub a’zosi',
+      statusNotMember: 'A’zo emas',
+      btnJoinClub: 'Klubga qo‘shilish',
+      btnLeaveClub: 'Klubdan chiqish',
+      eventCategories: {
+        Xakaton: 'Xakaton',
+        Konferensiya: 'Konferensiya',
+        Volontyorlik: 'Volontyorlik',
+        Sport: 'Sport',
+        Seminar: 'Seminar',
+      },
+      electiveFormats: {
+        Online: 'Onlayn',
+        Campus: 'Kampusda',
+        Hybrid: 'Gibrid',
+      },
+      clubCategories: {
+        Texnologiya: 'Texnologiya',
+        'Ilm-fan': 'Ilm-fan',
+        Madaniyat: 'Madaniyat va volontyorlik',
+        Sport: 'Sport',
+        Debat: 'Debat',
+      },
+    },
     days: {
       Dushanba: 'Dushanba',
       Seshanba: 'Seshanba',
@@ -455,6 +594,7 @@ export const SLMS_TEXT: Record<SlmsLang, SlmsUiText> = {
       assignments: 'Assignments',
       grades: 'Grades & GPA',
       attendance: 'Attendance',
+      activity: 'Social Activity',
       curriculum: 'Curriculum',
     },
     sidebar: {
@@ -501,6 +641,10 @@ export const SLMS_TEXT: Record<SlmsLang, SlmsUiText> = {
       maxScorePrefix: 'Max',
       uploadAssignment: 'Submit Work',
       announcementsTitle: 'Campus Announcements',
+      socialCardTitle: 'Social Activity Rating',
+      socialScoreLabel: 'Activity Index',
+      socialOpenBtn: 'Open Hub',
+      socialSummaryCounts: (ev, el, cl) => `${ev} events · ${el} electives · ${cl} clubs`,
     },
     courses: {
       sidebarTitle: (count) => `Enrolled Courses (${count})`,
@@ -601,6 +745,80 @@ export const SLMS_TEXT: Record<SlmsLang, SlmsUiText> = {
       resourcesLabel: 'Resources:',
       openMaterials: 'Open Materials',
     },
+    activity: {
+      title: 'Social Activity, Electives & Clubs',
+      subtitle:
+        'Automated university evaluation of student engagement across campus events, extracurricular courses, and student clubs.',
+      overallIndexLabel: 'Social Activity Score',
+      rubricNote: '100-point rubric (Events 45 · Extracurriculars 30 · Clubs 25)',
+      totalHoursLabel: 'Logged Activity Hours',
+      hoursUnit: 'hrs',
+      pointsUnit: 'pts',
+      eventsPtsLabel: 'Events',
+      electivesPtsLabel: 'Extracurriculars',
+      clubsPtsLabel: 'Student Clubs',
+      tiers: {
+        starter: 'Starter',
+        moderate: 'Moderate',
+        active: 'Active Student',
+        exemplary: 'Exemplary Leader',
+      },
+      tabs: {
+        all: 'All Sections',
+        events: 'Events',
+        electives: 'Extracurricular Courses',
+        clubs: 'Clubs Directory',
+      },
+      searchPlaceholder: 'Search events, elective courses, or clubs...',
+      emptyTitle: 'No matching items found',
+      emptySub: 'Clear your search query or switch category tabs.',
+      eventsSectionTitle: 'Campus Events & Hackathons',
+      eventsSectionSub: 'Register for upcoming events and verify attendance to earn points.',
+      electivesSectionTitle: 'Extracurricular Study Courses',
+      electivesSectionSub: 'Optional skill-building courses outside your core degree curriculum.',
+      clubsSectionTitle: 'Student Clubs Directory',
+      clubsSectionSub: 'Join student-led communities and participate in weekly campus sessions.',
+      statusAttended: 'Attended (Verified)',
+      statusRegistered: 'Registered',
+      statusOpen: 'Open',
+      btnRegisterEvent: 'Register',
+      btnCancelEvent: 'Cancel',
+      btnConfirmAttendance: 'Verify Attendance (+pts)',
+      btnRevokeAttendance: 'Undo Attendance',
+      weeklyHoursLabel: (h) => `${h} hrs / week`,
+      lessonsProgress: (done, total) => `${done} / ${total} sessions`,
+      statusEnrolled: 'Enrolled',
+      statusAvailable: 'Open Enrollment',
+      btnEnrollCourse: 'Enroll',
+      btnLeaveCourse: 'Leave',
+      btnCompleteLesson: '+1 Complete Session',
+      btnCompletedAll: 'Course Completed',
+      membersCount: (n) => `${n} members`,
+      leadLabel: 'Coordinator:',
+      statusMember: 'Member',
+      statusNotMember: 'Not joined',
+      btnJoinClub: 'Join Club',
+      btnLeaveClub: 'Leave Club',
+      eventCategories: {
+        Xakaton: 'Hackathon',
+        Konferensiya: 'Conference',
+        Volontyorlik: 'Volunteering',
+        Sport: 'Sports',
+        Seminar: 'Career Fair',
+      },
+      electiveFormats: {
+        Online: 'Online',
+        Campus: 'On Campus',
+        Hybrid: 'Hybrid',
+      },
+      clubCategories: {
+        Texnologiya: 'Technology',
+        'Ilm-fan': 'Science & Hardware',
+        Madaniyat: 'Culture & Volunteering',
+        Sport: 'Sports',
+        Debat: 'Debate',
+      },
+    },
     days: {
       Dushanba: 'Monday',
       Seshanba: 'Tuesday',
@@ -671,6 +889,7 @@ export const SLMS_TEXT: Record<SlmsLang, SlmsUiText> = {
       assignments: 'Задания',
       grades: 'Оценки и GPA',
       attendance: 'Посещаемость',
+      activity: 'Соц. активность',
       curriculum: 'Учебный план',
     },
     sidebar: {
@@ -716,6 +935,10 @@ export const SLMS_TEXT: Record<SlmsLang, SlmsUiText> = {
       maxScorePrefix: 'Макс',
       uploadAssignment: 'Загрузить работу',
       announcementsTitle: 'Объявления',
+      socialCardTitle: 'Рейтинг соц. активности',
+      socialScoreLabel: 'Индекс активности',
+      socialOpenBtn: 'Открыть',
+      socialSummaryCounts: (ev, el, cl) => `${ev} мероприятий · ${el} доп. курсов · ${cl} клубов`,
     },
     courses: {
       sidebarTitle: (count) => `Дисциплины плана (${count})`,
@@ -815,6 +1038,80 @@ export const SLMS_TEXT: Record<SlmsLang, SlmsUiText> = {
       resourcesCount: (n) => `${n} файлов материалов`,
       resourcesLabel: 'Материалы:',
       openMaterials: 'Открыть материалы',
+    },
+    activity: {
+      title: 'Социальная активность, курсы и клубы',
+      subtitle:
+        'Оценка внеучебной активности студента: участие в мероприятиях, дополнительные факультативы и студенческие клубы.',
+      overallIndexLabel: 'Оценка соц. активности',
+      rubricNote: '100-балльная шкала (Мероприятия 45 · Доп. курсы 30 · Клубы 25)',
+      totalHoursLabel: 'Часы активности',
+      hoursUnit: 'ч.',
+      pointsUnit: 'баллов',
+      eventsPtsLabel: 'Мероприятия',
+      electivesPtsLabel: 'Внеучебные курсы',
+      clubsPtsLabel: 'Студенческие клубы',
+      tiers: {
+        starter: 'Начальный',
+        moderate: 'Средний',
+        active: 'Активный',
+        exemplary: 'Образцовый лидер',
+      },
+      tabs: {
+        all: 'Все разделы',
+        events: 'Мероприятия',
+        electives: 'Доп. дисциплины',
+        clubs: 'Список клубов',
+      },
+      searchPlaceholder: 'Поиск мероприятий, курсов или клубов...',
+      emptyTitle: 'По вашему запросу ничего не найдено',
+      emptySub: 'Измените поисковый запрос или переключите вкладку.',
+      eventsSectionTitle: 'Университетские мероприятия и хакатоны',
+      eventsSectionSub: 'Регистрируйтесь и подтверждайте участие для начисления баллов.',
+      electivesSectionTitle: 'Дисциплины для внеучебного изучения',
+      electivesSectionSub: 'Дополнительные курсы развития навыков вне основной учебной программы.',
+      clubsSectionTitle: 'Список студенческих клубов',
+      clubsSectionSub: 'Присоединяйтесь к сообществам по интересам и еженедельным встречам.',
+      statusAttended: 'Участие подтверждено',
+      statusRegistered: 'Зарегистрирован',
+      statusOpen: 'Открыта запись',
+      btnRegisterEvent: 'Записаться',
+      btnCancelEvent: 'Отменить',
+      btnConfirmAttendance: 'Подтвердить участие (+балл)',
+      btnRevokeAttendance: 'Снять отметку',
+      weeklyHoursLabel: (h) => `${h} ч. / неделю`,
+      lessonsProgress: (done, total) => `${done} / ${total} занятий`,
+      statusEnrolled: 'Записан',
+      statusAvailable: 'Свободная запись',
+      btnEnrollCourse: 'Записаться на курс',
+      btnLeaveCourse: 'Покинуть',
+      btnCompleteLesson: '+1 завершить занятие',
+      btnCompletedAll: 'Курс завершён',
+      membersCount: (n) => `${n} участников`,
+      leadLabel: 'Координатор:',
+      statusMember: 'Участник клуба',
+      statusNotMember: 'Не состоит',
+      btnJoinClub: 'Вступить в клуб',
+      btnLeaveClub: 'Выйти из клуба',
+      eventCategories: {
+        Xakaton: 'Хакатон',
+        Konferensiya: 'Конференция',
+        Volontyorlik: 'Волонтёрство',
+        Sport: 'Спорт',
+        Seminar: 'Карьерный форум',
+      },
+      electiveFormats: {
+        Online: 'Онлайн',
+        Campus: 'В кампусе',
+        Hybrid: 'Гибрид',
+      },
+      clubCategories: {
+        Texnologiya: 'Технологии',
+        'Ilm-fan': 'Наука и инженерия',
+        Madaniyat: 'Культура и волонтёрство',
+        Sport: 'Спорт',
+        Debat: 'Дебаты',
+      },
     },
     days: {
       Dushanba: 'Понедельник',
@@ -1229,4 +1526,265 @@ export function localizeAnnouncement(
 ): { title: string; source: string; summary: string } {
   if (lang === 'uz') return fallback;
   return ANNOUNCEMENT_I18N[id]?.[lang] ?? fallback;
+}
+
+const EVENT_I18N: Record<
+  string,
+  Record<'en' | 'ru', { title: string; location: string; organizer: string; description: string }>
+> = {
+  'evt-1': {
+    en: {
+      title: 'UniHack 2026: EdTech & Smart Campus Hackathon',
+      location: 'Main Building · Coworking Hall',
+      organizer: 'Innovation Center',
+      description:
+        '48-hour team product hackathon. Winning teams receive incubation grants and social leadership credits.',
+    },
+    ru: {
+      title: 'UniHack 2026: Хакатон EdTech & Smart Campus',
+      location: 'Главный корпус · Коворкинг',
+      organizer: 'Центр инноваций',
+      description:
+        '48-часовой командный хакатон по созданию образовательных проектов. Победители получают грант и баллы активности.',
+    },
+  },
+  'evt-2': {
+    en: {
+      title: 'Green Campus: Tree Planting & Eco-Volunteering Day',
+      location: 'University Botanical Park',
+      organizer: 'Student Council',
+      description:
+        'Campus-wide volunteering initiative planting 120 trees alongside faculty mentors and student teams.',
+    },
+    ru: {
+      title: 'Зелёный кампус: день посадки деревьев и эковолонтёрства',
+      location: 'Университетский парк',
+      organizer: 'Студенческий совет',
+      description:
+        'Общеуниверситетская волонтёрская акция по высадке 120 декоративных деревьев на территории кампуса.',
+    },
+  },
+  'evt-3': {
+    en: {
+      title: 'Open Source & Distributed Systems Conference',
+      location: 'Block B · Main Auditorium',
+      organizer: 'School of Engineering',
+      description:
+        'Industry practitioners share hands-on talks on high-throughput architectures and cloud engineering.',
+    },
+    ru: {
+      title: 'Конференция Open Source и архитектура систем',
+      location: 'Блок B · Большой актовый зал',
+      organizer: 'Факультет инженерии',
+      description:
+        'Практические доклады индустриальных экспертов о высоконагруженных системах и облачных технологиях.',
+    },
+  },
+  'evt-4': {
+    en: {
+      title: 'Career Day: Tech Internship & Recruiting Fair',
+      location: 'Block C · Atrium',
+      organizer: 'Career Center',
+      description:
+        'Direct interviews, portfolio reviews, and internship tracks with 30+ partner technology companies.',
+    },
+    ru: {
+      title: 'День карьеры: ярмарка IT-компаний и стажировок',
+      location: 'Блок C · Атриум',
+      organizer: 'Центр карьеры',
+      description:
+        'Личные собеседования, разбор резюме и отбор на стажировки в более чем 30 технологических компаниях.',
+    },
+  },
+  'evt-5': {
+    en: {
+      title: 'Inter-Faculty Chess & Esports Championship',
+      location: 'Sports Complex · Hall 2',
+      organizer: 'University Sports Club',
+      description:
+        'Annual inter-faculty blitz chess and strategic team tournament for students.',
+    },
+    ru: {
+      title: 'Межфакультетский турнир по шахматам и киберспорту',
+      location: 'Спорткомплекс · Зал 2',
+      organizer: 'Спортивный клуб',
+      description:
+        'Командное и личное первенство среди студентов всех факультетов университета.',
+    },
+  },
+};
+
+const ELECTIVE_I18N: Record<
+  string,
+  Record<'en' | 'ru', { title: string; track: string; description: string }>
+> = {
+  'elc-1': {
+    en: {
+      title: 'Applied Machine Learning & Python Data Science',
+      track: 'Engineering & Analytics',
+      description:
+        'Extracurricular practical workshop covering Pandas pipelines, scikit-learn models, and real datasets.',
+    },
+    ru: {
+      title: 'Прикладной ИИ и Data Science на Python',
+      track: 'Технологии и аналитика',
+      description:
+        'Внеучебный практический курс по моделям машинного обучения, Pandas и анализу реальных наборов данных.',
+    },
+  },
+  'elc-2': {
+    en: {
+      title: 'Academic English & IELTS Speaking Lab',
+      track: 'Languages & Communication',
+      description:
+        'Focused sessions for international research papers, conference pitches, and academic fluency.',
+    },
+    ru: {
+      title: 'Академический английский и практика IELTS Speaking',
+      track: 'Языки и коммуникации',
+      description:
+        'Занятия для подготовки научных публикаций, презентаций на конференциях и уверенного устного выступления.',
+    },
+  },
+  'elc-3': {
+    en: {
+      title: 'Startup Product Management & Venture Pitching',
+      track: 'Entrepreneurship',
+      description:
+        'Hands-on elective on MVP validation, product discovery, and investor unit economics.',
+    },
+    ru: {
+      title: 'Стартап-менеджмент, Pitch и продуктовый дизайн',
+      track: 'Предпринимательство',
+      description:
+        'Факультатив по проверке гипотез MVP, расчёту unit-экономики и защите стартапа перед инвесторами.',
+    },
+  },
+  'elc-4': {
+    en: {
+      title: 'Public Speaking & Parliamentary Debate',
+      track: 'Leadership & Soft Skills',
+      description:
+        'Structured rhetoric, stage confidence, and evidence-based persuasive argumentation.',
+    },
+    ru: {
+      title: 'Ораторское искусство и академические дебаты',
+      track: 'Гибкие навыки',
+      description:
+        'Практика уверенных публичных выступлений, логической аргументации и командных переговоров.',
+    },
+  },
+};
+
+const CLUB_I18N: Record<
+  string,
+  Record<'en' | 'ru', { name: string; meetingSchedule: string; room: string; description: string }>
+> = {
+  'clb-1': {
+    en: {
+      name: 'UniCore Dev & Engineering Community',
+      meetingSchedule: 'Thursday · 17:00',
+      room: 'B-304 · Coworking',
+      description:
+        'Full-stack engineering, open-source sprints, peer code reviews, and hackathon team prep.',
+    },
+    ru: {
+      name: 'Сообщество разработчиков UniCore Dev',
+      meetingSchedule: 'Четверг · 17:00',
+      room: 'B-304 · Коворкинг',
+      description:
+        'Full-stack разработка, open-source проекты, code review и совместная подготовка к хакатонам.',
+    },
+  },
+  'clb-2': {
+    en: {
+      name: 'Parliamentary Debate & Model UN Society',
+      meetingSchedule: 'Tuesday · 17:30',
+      room: 'A-205',
+      description:
+        'Weekly trilingual debates covering technology policy, economics, and global affairs.',
+    },
+    ru: {
+      name: 'Клуб парламентских дебатов и международных дискуссий',
+      meetingSchedule: 'Вторник · 17:30',
+      room: 'A-205',
+      description:
+        'Еженедельные дебаты на узбекском, английском и русском языках по экономическим и технологическим темам.',
+    },
+  },
+  'clb-3': {
+    en: {
+      name: 'Robotics & Embedded IoT Makerspace',
+      meetingSchedule: 'Friday · 16:30',
+      room: 'C-108 · Maker Lab',
+      description:
+        'Hardware prototyping club building Arduino, ESP32 sensor nodes, and autonomous rovers.',
+    },
+    ru: {
+      name: 'Лаборатория робототехники и IoT-инженерии',
+      meetingSchedule: 'Пятница · 16:30',
+      room: 'C-108 · Maker Lab',
+      description:
+        'Практический клуб по сборке устройств на Arduino, ESP32, сенсорных сетей и автономных роботов.',
+    },
+  },
+  'clb-4': {
+    en: {
+      name: 'Eco-Campus & Student Volunteers',
+      meetingSchedule: 'Saturday · 11:00',
+      room: 'Student Center',
+      description:
+        'Freshman peer mentorship, charity drives, and campus sustainability campaigns.',
+    },
+    ru: {
+      name: 'Эко-кампус и волонтёрское движение',
+      meetingSchedule: 'Суббота · 11:00',
+      room: 'Студенческий центр',
+      description:
+        'Организация благотворительных акций, наставничества для первокурсников и экологических инициатив.',
+    },
+  },
+  'clb-5': {
+    en: {
+      name: 'Strategy & Chess Club',
+      meetingSchedule: 'Wednesday · 18:00',
+      room: 'Sports Complex · Room 1',
+      description:
+        'Weekly blitz tournaments, endgame study sessions, and inter-university team qualifiers.',
+    },
+    ru: {
+      name: 'Клуб стратегии и шахмат',
+      meetingSchedule: 'Среда · 18:00',
+      room: 'Спорткомплекс · Каб. 1',
+      description:
+        'Еженедельные блиц-турниры, разборы партий и подготовка к межвузовским соревнованиям.',
+    },
+  },
+};
+
+export function localizeEventMeta(
+  id: string,
+  fallback: { title: string; location: string; organizer: string; description: string },
+  lang: SlmsLang
+): { title: string; location: string; organizer: string; description: string } {
+  if (lang === 'uz') return fallback;
+  return EVENT_I18N[id]?.[lang] ?? fallback;
+}
+
+export function localizeElectiveMeta(
+  id: string,
+  fallback: { title: string; track: string; description: string },
+  lang: SlmsLang
+): { title: string; track: string; description: string } {
+  if (lang === 'uz') return fallback;
+  return ELECTIVE_I18N[id]?.[lang] ?? fallback;
+}
+
+export function localizeClubMeta(
+  id: string,
+  fallback: { name: string; meetingSchedule: string; room: string; description: string },
+  lang: SlmsLang
+): { name: string; meetingSchedule: string; room: string; description: string } {
+  if (lang === 'uz') return fallback;
+  return CLUB_I18N[id]?.[lang] ?? fallback;
 }

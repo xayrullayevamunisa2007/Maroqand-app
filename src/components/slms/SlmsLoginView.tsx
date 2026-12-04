@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { ArrowRight, KeyRound, ShieldCheck, UserCheck } from 'lucide-react';
 import { SLMS_TEXT, type SlmsLang } from '../../i18n/slmsTranslations';
 import type { StudentProfile } from '../../types/slms';
+import { slmsLogin } from '../../utils/slmsClientApi';
 import { validateLoginCredentials } from '../../utils/slmsMetrics';
 import { LanguageSwitcher } from './LanguageSwitcher';
 
@@ -34,19 +35,10 @@ export const SlmsLoginView: React.FC<SlmsLoginViewProps> = ({
 
     setIsSubmitting(true);
     try {
-      const res = await fetch('/api/slms/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ mode, studentId, password, hemisCode, lang }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setServerError(data.error || t.login.errGeneric);
-        return;
-      }
+      const data = await slmsLogin({ mode, studentId, password, hemisCode, lang });
       onSuccess(data.student);
-    } catch {
-      setServerError(t.login.errNetwork);
+    } catch (err) {
+      setServerError(err instanceof Error ? err.message : t.login.errGeneric);
     } finally {
       setIsSubmitting(false);
     }
@@ -57,19 +49,10 @@ export const SlmsLoginView: React.FC<SlmsLoginViewProps> = ({
     setErrors({});
     setIsSubmitting(true);
     try {
-      const res = await fetch('/api/slms/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ demo: true }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setServerError(data.error || t.login.errGeneric);
-        return;
-      }
+      const data = await slmsLogin({ demo: true, lang });
       onSuccess(data.student);
-    } catch {
-      setServerError(t.login.errNetwork);
+    } catch (err) {
+      setServerError(err instanceof Error ? err.message : t.login.errNetwork);
     } finally {
       setIsSubmitting(false);
     }
@@ -80,7 +63,7 @@ export const SlmsLoginView: React.FC<SlmsLoginViewProps> = ({
       {/* Left Brand & Campus Showcase */}
       <div className="relative lg:col-span-7 min-h-[280px] lg:min-h-screen bg-[#0F172A] overflow-hidden flex flex-col justify-between p-8 lg:p-14">
         <img
-          src="/src/assets/images/csu_campus_hero_1796373326040.jpg"
+          src="./src/assets/images/csu_campus_hero_1796373326040.jpg"
           alt="UniCore university campus"
           referrerPolicy="no-referrer"
           className="absolute inset-0 w-full h-full object-cover object-right opacity-55"

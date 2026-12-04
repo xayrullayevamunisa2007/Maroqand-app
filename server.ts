@@ -222,6 +222,72 @@ async function startServer() {
     res.json({ assignment, assignments: store.assignments });
   });
 
+  app.post('/api/slms/activity/events/:eventId/action', (req, res) => {
+    const eventId = String(req.params.eventId || '').trim();
+    const action = req.body?.action === 'checkin' ? 'checkin' : 'toggle-register';
+    const store = readSlmsStore();
+    const event = store.events.find((e) => e.id === eventId);
+    if (!event) {
+      res.status(404).json({ error: 'Tadbir topilmadi.' });
+      return;
+    }
+
+    if (action === 'checkin') {
+      event.registered = true;
+      event.attended = !event.attended;
+    } else {
+      event.registered = !event.registered;
+      if (!event.registered) {
+        event.attended = false;
+      }
+    }
+
+    writeSlmsStore(store);
+    res.json({ event, events: store.events });
+  });
+
+  app.post('/api/slms/activity/electives/:electiveId/action', (req, res) => {
+    const electiveId = String(req.params.electiveId || '').trim();
+    const action = req.body?.action === 'advance' ? 'advance' : 'toggle-enroll';
+    const store = readSlmsStore();
+    const elective = store.electives.find((c) => c.id === electiveId);
+    if (!elective) {
+      res.status(404).json({ error: 'Qo‘shimcha fan topilmadi.' });
+      return;
+    }
+
+    if (action === 'advance') {
+      elective.enrolled = true;
+      if (elective.completedLessons < elective.totalLessons) {
+        elective.completedLessons += 1;
+      }
+    } else {
+      elective.enrolled = !elective.enrolled;
+      if (elective.enrolled && elective.completedLessons === 0) {
+        elective.completedLessons = 1;
+      }
+    }
+
+    writeSlmsStore(store);
+    res.json({ elective, electives: store.electives });
+  });
+
+  app.post('/api/slms/activity/clubs/:clubId/toggle', (req, res) => {
+    const clubId = String(req.params.clubId || '').trim();
+    const store = readSlmsStore();
+    const club = store.clubs.find((c) => c.id === clubId);
+    if (!club) {
+      res.status(404).json({ error: 'Klub topilmadi.' });
+      return;
+    }
+
+    club.joined = !club.joined;
+    club.memberCount = Math.max(1, club.memberCount + (club.joined ? 1 : -1));
+
+    writeSlmsStore(store);
+    res.json({ club, clubs: store.clubs });
+  });
+
   app.get('/api/ustoz/bootstrap', (_req, res) => {
     const store = readUstozStore();
     res.json({

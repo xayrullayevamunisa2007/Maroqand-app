@@ -2,8 +2,12 @@ import type {
   AssignmentItem,
   AssignmentStatus,
   AttendanceRecord,
+  ExtracurricularCourseItem,
   GradeRecord,
   SlmsModule,
+  SocialActivityTierKey,
+  SocialEventItem,
+  StudentClubItem,
 } from '../types/slms';
 import type { SlmsLang } from '../i18n/slmsTranslations';
 
@@ -295,4 +299,77 @@ export function validateAssignmentSubmission(
     };
   }
   return { valid: true };
+}
+
+export interface SocialActivitySummary {
+  totalScore: number;       // 0..100 overall index
+  maxScore: 100;
+  eventsPoints: number;     // max 45
+  eventsCap: 45;
+  electivesPoints: number;  // max 30
+  electivesCap: 30;
+  clubsPoints: number;      // max 25
+  clubsCap: 25;
+  attendedEventsCount: number;
+  registeredEventsCount: number;
+  enrolledElectivesCount: number;
+  joinedClubsCount: number;
+  totalHours: number;
+  tier: SocialActivityTierKey;
+}
+
+export function calculateSocialActivitySummary(
+  events: SocialEventItem[],
+  electives: ExtracurricularCourseItem[],
+  clubs: StudentClubItem[]
+): SocialActivitySummary {
+  const rawEventPts = events
+    .filter((e) => e.attended)
+    .reduce((sum, e) => sum + e.points, 0);
+
+  const rawElectivePts = electives
+    .filter((c) => c.enrolled && c.totalLessons > 0)
+    .reduce((sum, c) => {
+      const ratio = Math.max(0, Math.min(1, c.completedLessons / c.totalLessons));
+      return sum + Math.round(ratio * c.maxPoints);
+    }, 0);
+
+  const rawClubPts = clubs
+    .filter((club) => club.joined)
+    .reduce((sum, club) => sum + club.points, 0);
+
+  const eventsPoints = Math.min(45, rawEventPts);
+  const electivesPoints = Math.min(30, rawElectivePts);
+  const clubsPoints = Math.min(25, rawClubPts);
+  const totalScore = Math.min(100, eventsPoints + electivesPoints + clubsPoints);
+
+  let tier: SocialActivityTierKey = 'starter';
+  if (totalScore >= 85) tier = 'exemplary';
+  else if (totalScore >= 65) tier = 'active';
+  else if (totalScore >= 40) tier = 'moderate';
+
+  const eventHours = events
+    .filter((e) => e.attended)
+    .reduce((sum, e) => sum + e.hours, 0);
+  const electiveHours = electives
+    .filter((c) => c.enrolled)
+    .reduce((sum, c) => sum + c.completedLessons * 2, 0);
+  const clubHours = clubs.filter((c) => c.joined).length * 4;
+
+  return {
+    totalScore,
+    maxScore: 100,
+    eventsPoints,
+    eventsCap: 45,
+    electivesPoints,
+    electivesCap: 30,
+    clubsPoints,
+    clubsCap: 25,
+    attendedEventsCount: events.filter((e) => e.attended).length,
+    registeredEventsCount: events.filter((e) => e.registered && !e.attended).length,
+    enrolledElectivesCount: electives.filter((c) => c.enrolled).length,
+    joinedClubsCount: clubs.filter((c) => c.joined).length,
+    totalHours: eventHours + electiveHours + clubHours,
+    tier,
+  };
 }

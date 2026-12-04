@@ -5,6 +5,7 @@ export type SlmsNavSection =
   | 'assignments'
   | 'grades'
   | 'attendance'
+  | 'activity'
   | 'curriculum';
 
 export type AssignmentStatus = 'Kutilmoqda' | 'Topshirilgan' | 'Baholangan' | 'Muddati o‘tgan';
@@ -17,6 +18,11 @@ export type DayOfWeekUz =
   | 'Payshanba'
   | 'Juma'
   | 'Shanba';
+
+export type SocialEventCategory = 'Xakaton' | 'Konferensiya' | 'Volontyorlik' | 'Sport' | 'Seminar';
+export type ExtracurricularFormat = 'Online' | 'Campus' | 'Hybrid';
+export type ClubCategory = 'Texnologiya' | 'Ilm-fan' | 'Madaniyat' | 'Sport' | 'Debat';
+export type SocialActivityTierKey = 'starter' | 'moderate' | 'active' | 'exemplary';
 
 export interface StudentProfile {
   id: string;
@@ -131,6 +137,48 @@ export interface AnnouncementItem {
   summary: string;
 }
 
+export interface SocialEventItem {
+  id: string;
+  title: string;
+  category: SocialEventCategory;
+  date: string;
+  location: string;
+  organizer: string;
+  description: string;
+  hours: number;
+  points: number;
+  registered: boolean;
+  attended: boolean;
+}
+
+export interface ExtracurricularCourseItem {
+  id: string;
+  code: string;
+  title: string;
+  track: string;
+  instructor: string;
+  format: ExtracurricularFormat;
+  weeklyHours: number;
+  maxPoints: number;
+  completedLessons: number;
+  totalLessons: number;
+  description: string;
+  enrolled: boolean;
+}
+
+export interface StudentClubItem {
+  id: string;
+  name: string;
+  category: ClubCategory;
+  meetingSchedule: string;
+  room: string;
+  leadName: string;
+  description: string;
+  memberCount: number;
+  points: number;
+  joined: boolean;
+}
+
 export interface SlmsStoreData {
   student: StudentProfile;
   courses: SlmsCourse[];
@@ -139,4 +187,7 @@ export interface SlmsStoreData {
   grades: GradeRecord[];
   attendance: AttendanceRecord[];
   announcements: AnnouncementItem[];
+  events: SocialEventItem[];
+  electives: ExtracurricularCourseItem[];
+  clubs: StudentClubItem[];
 }

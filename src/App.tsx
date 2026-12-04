@@ -12,6 +12,7 @@ import {
 import { SlmsLoginView } from './components/slms/SlmsLoginView';
 import { SlmsScheduleView } from './components/slms/SlmsScheduleView';
 import { SlmsSidebar } from './components/slms/SlmsSidebar';
+import { SlmsSocialActivityView } from './components/slms/SlmsSocialActivityView';
 import { SLMS_TEXT, type SlmsLang } from './i18n/slmsTranslations';
 import type {
   AssignmentItem,
@@ -19,6 +20,15 @@ import type {
   SlmsStoreData,
   StudentProfile,
 } from './types/slms';
+import {
+  slmsAnswerQuiz,
+  slmsBootstrap,
+  slmsElectiveAction,
+  slmsEventAction,
+  slmsSubmitAssignment,
+  slmsToggleClub,
+  slmsToggleModule,
+} from './utils/slmsClientApi';
 
 const SESSION_STORAGE_KEY = 'unicore_slms_session_v1';
 const LANG_STORAGE_KEY = 'unicore_slms_lang_v1';
@@ -74,9 +84,7 @@ export function App() {
     setIsLoading(true);
     setLoadError('');
     try {
-      const res = await fetch('/api/slms/bootstrap');
-      if (!res.ok) throw new Error(t.login.errNetwork);
-      const data = (await res.json()) as SlmsStoreData;
+      const data = await slmsBootstrap();
       setStore(data);
       if (data.courses.length > 0 && !data.courses.some((c) => c.id === selectedCourseId)) {
         setSelectedCourseId(data.courses[0].id);
@@ -114,11 +122,7 @@ export function App() {
   };
 
   const handleToggleModuleComplete = async (courseId: string, moduleId: string) => {
-    const res = await fetch(`/api/slms/courses/${courseId}/modules/${moduleId}/toggle`, {
-      method: 'POST',
-    });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || 'Error');
+    const data = await slmsToggleModule(courseId, moduleId);
     setStore((prev) => (prev ? { ...prev, courses: data.courses } : prev));
   };
 
@@ -127,13 +131,7 @@ export function App() {
     moduleId: string,
     selectedIndex: number
   ) => {
-    const res = await fetch(`/api/slms/courses/${courseId}/modules/${moduleId}/quiz`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ selectedIndex }),
-    });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || 'Error');
+    const data = await slmsAnswerQuiz(courseId, moduleId, selectedIndex);
     setStore((prev) => (prev ? { ...prev, courses: data.courses } : prev));
   };
 
@@ -141,14 +139,29 @@ export function App() {
     assignmentId: string,
     payload: { submissionText: string; submissionUrl: string; fileName: string }
   ) => {
-    const res = await fetch(`/api/slms/assignments/${assignmentId}/submit`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...payload, lang }),
-    });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || 'Error');
+    const data = await slmsSubmitAssignment(assignmentId, { ...payload, lang });
     setStore((prev) => (prev ? { ...prev, assignments: data.assignments } : prev));
+  };
+
+  const handleEventAction = async (
+    eventId: string,
+    action: 'toggle-register' | 'checkin'
+  ) => {
+    const data = await slmsEventAction(eventId, action);
+    setStore((prev) => (prev ? { ...prev, events: data.events } : prev));
+  };
+
+  const handleElectiveAction = async (
+    electiveId: string,
+    action: 'toggle-enroll' | 'advance'
+  ) => {
+    const data = await slmsElectiveAction(electiveId, action);
+    setStore((prev) => (prev ? { ...prev, electives: data.electives } : prev));
+  };
+
+  const handleClubToggle = async (clubId: string) => {
+    const data = await slmsToggleClub(clubId);
+    setStore((prev) => (prev ? { ...prev, clubs: data.clubs } : prev));
   };
 
   if (!isAuthenticated) {
@@ -257,6 +270,9 @@ export function App() {
               grades={store.grades}
               attendance={store.attendance}
               announcements={store.announcements}
+              events={store.events}
+              electives={store.electives}
+              clubs={store.clubs}
               onNavigate={setActiveSection}
               onOpenCourse={openCourse}
               onOpenAssignmentSubmit={openAssignmentModal}
@@ -292,6 +308,18 @@ export function App() {
 
           {activeSection === 'attendance' && (
             <SlmsAttendanceView lang={lang} attendance={store.attendance} />
+          )}
+
+          {activeSection === 'activity' && (
+            <SlmsSocialActivityView
+              lang={lang}
+              events={store.events}
+              electives={store.electives}
+              clubs={store.clubs}
+              onEventAction={handleEventAction}
+              onElectiveAction={handleElectiveAction}
+              onClubToggle={handleClubToggle}
+            />
           )}
 
           {activeSection === 'curriculum' && (

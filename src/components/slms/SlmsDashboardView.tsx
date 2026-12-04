@@ -1,5 +1,13 @@
 import React from 'react';
-import { ArrowRight, BookOpen, CalendarDays, Clock, FileCheck2, Megaphone } from 'lucide-react';
+import {
+  ArrowRight,
+  BookOpen,
+  CalendarDays,
+  Clock,
+  FileCheck2,
+  Megaphone,
+  Users,
+} from 'lucide-react';
 import {
   localizeAnnouncement,
   localizeAssignmentMeta,
@@ -11,15 +19,19 @@ import type {
   AnnouncementItem,
   AssignmentItem,
   AttendanceRecord,
+  ExtracurricularCourseItem,
   GradeRecord,
   ScheduleSlot,
   SlmsCourse,
   SlmsNavSection,
+  SocialEventItem,
+  StudentClubItem,
   StudentProfile,
 } from '../../types/slms';
 import {
   calculateAttendanceSummary,
   calculateGpaAndCredits,
+  calculateSocialActivitySummary,
   computeCourseProgress,
 } from '../../utils/slmsMetrics';
 
@@ -32,6 +44,9 @@ interface SlmsDashboardViewProps {
   grades: GradeRecord[];
   attendance: AttendanceRecord[];
   announcements: AnnouncementItem[];
+  events?: SocialEventItem[];
+  electives?: ExtracurricularCourseItem[];
+  clubs?: StudentClubItem[];
   onNavigate: (section: SlmsNavSection) => void;
   onOpenCourse: (courseId: string) => void;
   onOpenAssignmentSubmit: (assignment: AssignmentItem) => void;
@@ -46,6 +61,9 @@ export const SlmsDashboardView: React.FC<SlmsDashboardViewProps> = ({
   grades,
   attendance,
   announcements,
+  events = [],
+  electives = [],
+  clubs = [],
   onNavigate,
   onOpenCourse,
   onOpenAssignmentSubmit,
@@ -54,6 +72,7 @@ export const SlmsDashboardView: React.FC<SlmsDashboardViewProps> = ({
   const gpaSummary = calculateGpaAndCredits(grades, 'all');
   const sem2Gpa = calculateGpaAndCredits(grades, 2);
   const attendanceSummary = calculateAttendanceSummary(attendance);
+  const socialSummary = calculateSocialActivitySummary(events, electives, clubs);
   const pendingAssignments = assignments.filter((a) => a.status === 'Kutilmoqda');
   const upcomingClasses = schedule.slice(0, 4);
 
@@ -341,6 +360,50 @@ export const SlmsDashboardView: React.FC<SlmsDashboardViewProps> = ({
                 })}
               </div>
             )}
+          </section>
+
+          {/* Social Activity Evaluation Summary */}
+          <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
+            <div className="flex items-center justify-between gap-4">
+              <div className="flex items-center gap-2">
+                <Users className="w-4 h-4 text-[#1D4ED8]" />
+                <h2 className="font-display text-lg font-bold text-slate-900">
+                  {t.dashboard.socialCardTitle}
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => onNavigate('activity')}
+                className="text-xs font-semibold text-[#1D4ED8] hover:underline flex items-center gap-1 cursor-pointer whitespace-nowrap"
+              >
+                <span>{t.dashboard.socialOpenBtn}</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            <div className="flex items-baseline justify-between gap-3">
+              <div>
+                <p className="text-xs text-slate-500">{t.dashboard.socialScoreLabel}</p>
+                <p className="font-mono-tabular text-2xl font-bold text-slate-900 mt-0.5">
+                  {socialSummary.totalScore}{' '}
+                  <span className="text-sm font-normal text-slate-400">/ 100</span>
+                </p>
+              </div>
+              <span className="text-xs font-semibold text-[#1D4ED8]">
+                {t.activity.tiers[socialSummary.tier]}
+              </span>
+            </div>
+
+            <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
+              <div
+                className="h-full bg-[#1D4ED8] rounded-full transition-all"
+                style={{ width: `${socialSummary.totalScore}%` }}
+              />
+            </div>
+
+            <p className="text-xs text-slate-500">
+              {t.dashboard.socialSummaryCounts(events.length, electives.length, clubs.length)}
+            </p>
           </section>
 
           <section className="bg-white border border-slate-200 rounded-xl p-6">
