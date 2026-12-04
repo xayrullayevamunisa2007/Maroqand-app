@@ -6,6 +6,12 @@ import {defineConfig} from 'vite';
 
 export default defineConfig(() => {
   return {
+    export default defineConfig(() => {
+      return {
+        base: '/Maroqand-app/',
+        plugins: [
+          react(),
+          tailwindcss(),
     plugins: [
       react(),
       tailwindcss(),
